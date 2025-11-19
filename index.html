@@ -212,7 +212,12 @@
         const MAX_PARTICLES = 320;
         const impactWaves = [];
         const lineEffects = [];
+        const floatingScores = [];
         const gameOverState = { active: false, alpha: 0, message: '', sub: '' };
+
+        let shakeTime = 0;
+        let shakeDuration = 0;
+        let shakeStrength = 0;
 
         let pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
         setupCanvas();
@@ -360,6 +365,32 @@
 
         function easeOutQuad(t) {
             return 1 - (1 - t) * (1 - t);
+        }
+
+        function addScreenShake(duration, strength) {
+            shakeDuration = Math.max(shakeDuration, duration);
+            shakeTime = shakeDuration;
+            shakeStrength = Math.max(shakeStrength, strength);
+        }
+
+        function updateScreenShake(delta) {
+            if (shakeTime <= 0) return;
+            shakeTime = Math.max(0, shakeTime - delta);
+            if (shakeTime === 0) {
+                shakeDuration = 0;
+                shakeStrength = 0;
+            }
+        }
+
+        function getShakeOffset() {
+            if (shakeTime <= 0 || shakeDuration <= 0 || shakeStrength <= 0) return { x: 0, y: 0 };
+            const progress = shakeTime / shakeDuration;
+            const intensity = shakeStrength * progress * (0.7 + Math.random() * 0.35);
+            const angle = Math.random() * Math.PI * 2;
+            return {
+                x: Math.cos(angle) * intensity,
+                y: Math.sin(angle) * intensity
+            };
         }
 
         function drawBackground() {
@@ -515,6 +546,64 @@
             if (particles.length > MAX_PARTICLES) {
                 particles.splice(0, particles.length - MAX_PARTICLES);
             }
+        }
+
+        function addFloatingScore(x, y, value, color, strength = 1) {
+            floatingScores.push({
+                x,
+                y,
+                value,
+                color,
+                life: 1.1 + strength * 0.25,
+                maxLife: 1.1 + strength * 0.25,
+                strength
+            });
+            if (floatingScores.length > 8) {
+                floatingScores.splice(0, floatingScores.length - 8);
+            }
+        }
+
+        function updateFloatingScores(delta) {
+            for (let i = floatingScores.length - 1; i >= 0; i--) {
+                const item = floatingScores[i];
+                item.life -= delta;
+                item.y -= 30 * delta * (1 + item.strength * 0.2);
+                if (item.life <= 0) {
+                    floatingScores.splice(i, 1);
+                }
+            }
+        }
+
+        function drawFloatingScores() {
+            if (!floatingScores.length) return;
+            ctx.save();
+            ctx.textAlign = 'center';
+            ctx.font = 'bold 26px "Orbitron", sans-serif';
+            for (const item of floatingScores) {
+                const alpha = clamp(item.life / item.maxLife, 0, 1);
+                const scale = 1 + item.strength * 0.35 + (1 - alpha) * 0.2;
+                ctx.save();
+                ctx.translate(item.x, item.y);
+                ctx.scale(scale, scale);
+                ctx.globalAlpha = Math.pow(alpha, 0.7);
+                const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 45);
+                glow.addColorStop(0, toColorWithAlpha(lightenColor(item.color, 0.25), 0.7 * alpha));
+                glow.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = glow;
+                ctx.beginPath();
+                ctx.arc(0, 0, 32 + item.strength * 6, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.lineWidth = 2.4;
+                ctx.strokeStyle = toColorWithAlpha('#ffffff', 0.85 * alpha);
+                ctx.fillStyle = toColorWithAlpha(item.color, 0.95 * alpha);
+                ctx.shadowColor = toColorWithAlpha(item.color, 0.8 * alpha);
+                ctx.shadowBlur = 18 + item.strength * 4;
+                ctx.strokeText(item.value, 0, 8);
+                ctx.fillText(item.value, 0, 8);
+                ctx.restore();
+            }
+            ctx.restore();
         }
 
         function spawnPieceParticles(cells) {
@@ -709,6 +798,10 @@
 
         function draw() {
             ctx.clearRect(0, 0, WIDTH, HEIGHT);
+            const shakeOffset = getShakeOffset();
+            ctx.save();
+            ctx.translate(shakeOffset.x, shakeOffset.y);
+
             drawBackground();
             drawGrid();
 
@@ -742,7 +835,9 @@
             drawLineEffects();
             drawImpactWaves();
             drawParticles();
+            drawFloatingScores();
             drawOverlays();
+            ctx.restore();
         }
 
         function updateScore(newScore, animate = true) {
@@ -781,6 +876,7 @@
                     0.6 + linesCleared * 0.45,
                     baseColor
                 );
+                addScreenShake(0.1 + linesCleared * 0.05, 3 + linesCleared * 2.2);
                 row.snapshot.forEach((color, x) => {
                     if (!color) return;
                     const centerX = (x + 0.5) * BLOCK_SIZE;
@@ -799,7 +895,12 @@
                 board.unshift(Array(COLS).fill(0));
             }
 
-            score += [40, 100, 300, 1200][linesCleared - 1] || 0;
+            const gained = [40, 100, 300, 1200][linesCleared - 1] || 0;
+            const minRow = Math.min(...clearedRows.map(r => r.index));
+            const maxRow = Math.max(...clearedRows.map(r => r.index));
+            const textY = ((minRow + maxRow) / 2 + 0.5) * BLOCK_SIZE;
+            addFloatingScore(WIDTH / 2, textY, `+${gained}`, '#d3ffff', linesCleared);
+            score += gained;
             updateScore(score);
         }
 
@@ -880,6 +981,7 @@
             board = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
             particles.length = 0;
             lineEffects.length = 0;
+            floatingScores.length = 0;
             currentPiece = null;
             score = 0;
             updateScore(score, false);
@@ -924,6 +1026,8 @@
             updateParticles(delta);
             updateImpactWaves(delta);
             updateLineEffects(delta);
+            updateFloatingScores(delta);
+            updateScreenShake(delta);
             pauseOverlayAlpha += (pauseOverlayTarget - pauseOverlayAlpha) * Math.min(1, delta * 8);
             const targetGameOverAlpha = gameOverState.active ? 1 : 0;
             gameOverState.alpha += (targetGameOverAlpha - gameOverState.alpha) * Math.min(1, delta * 6);
