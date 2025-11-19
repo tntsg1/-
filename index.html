@@ -186,13 +186,13 @@
         ];
 
         const COLORS = [
-            '#00f0f0',
-            '#f0f000',
-            '#a000f0',
-            '#f0a000',
-            '#0000f0',
-            '#00f000',
-            '#f00000'
+            '#21f6ff',
+            '#f9ff3f',
+            '#ff3df5',
+            '#ff5e3a',
+            '#2f7bff',
+            '#42ff9c',
+            '#ff365d'
         ];
 
         let score = 0;
@@ -209,7 +209,8 @@
         let pauseOverlayTarget = 0;
 
         const particles = [];
-        const MAX_PARTICLES = 220;
+        const MAX_PARTICLES = 320;
+        const impactWaves = [];
         const lineEffects = [];
         const gameOverState = { active: false, alpha: 0, message: '', sub: '' };
 
@@ -293,6 +294,17 @@
             return Math.min(max, Math.max(min, value));
         }
 
+        function getPieceCells(piece) {
+            const cells = [];
+            for (let y = 0; y < piece.shape.length; y++) {
+                for (let x = 0; x < piece.shape[y].length; x++) {
+                    if (!piece.shape[y][x]) continue;
+                    cells.push({ x: piece.x + x, y: piece.y + y, color: piece.color });
+                }
+            }
+            return cells;
+        }
+
         function hexToRgb(hex) {
             const sanitized = hex.replace('#', '');
             const value = parseInt(sanitized, 16);
@@ -334,6 +346,16 @@
         function toRGBA(hex, alpha) {
             const rgb = hexToRgb(hex);
             return rgbToString(rgb, alpha);
+        }
+
+        function toColorWithAlpha(color, alpha) {
+            if (color.startsWith('#')) {
+                return toRGBA(color, alpha);
+            }
+            if (color.startsWith('rgb(')) {
+                return color.replace('rgb(', 'rgba(').replace(')', `, ${clamp(alpha, 0, 1)})`);
+            }
+            return color;
         }
 
         function easeOutQuad(t) {
@@ -446,8 +468,8 @@
             for (const particle of particles) {
                 const alpha = clamp(particle.life / particle.maxLife, 0, 1);
                 const gradient = ctx.createRadialGradient(particle.x, particle.y, 0, particle.x, particle.y, particle.size * 2.2);
-                gradient.addColorStop(0, toRGBA(particle.color, 0.65 * alpha));
-                gradient.addColorStop(1, toRGBA(particle.color, 0));
+                gradient.addColorStop(0, toColorWithAlpha(particle.color, 0.65 * alpha));
+                gradient.addColorStop(1, toColorWithAlpha(particle.color, 0));
                 ctx.fillStyle = gradient;
                 ctx.beginPath();
                 ctx.arc(particle.x, particle.y, particle.size * 2, 0, Math.PI * 2);
@@ -501,8 +523,102 @@
             }
         }
 
-        function triggerLineEffect(row, baseColor) {
-            lineEffects.push({ y: row * BLOCK_SIZE, color: baseColor, progress: 0 });
+        function triggerImpactWave(x, y, strength, color) {
+            const clamped = clamp(strength, 0.4, 2.2);
+            impactWaves.push({
+                x,
+                y,
+                color,
+                radius: BLOCK_SIZE * 0.5,
+                maxRadius: BLOCK_SIZE * (3.2 + clamped * 4.5),
+                life: 0,
+                duration: 0.45 + clamped * 0.25,
+                alpha: 0.75 * clamped
+            });
+
+            if (impactWaves.length > 16) {
+                impactWaves.splice(0, impactWaves.length - 16);
+            }
+        }
+
+        function updateImpactWaves(delta) {
+            for (let i = impactWaves.length - 1; i >= 0; i--) {
+                const wave = impactWaves[i];
+                wave.life += delta;
+                if (wave.life >= wave.duration) {
+                    impactWaves.splice(i, 1);
+                    continue;
+                }
+
+                const progress = easeOutQuad(wave.life / wave.duration);
+                wave.currentRadius = wave.radius + (wave.maxRadius - wave.radius) * progress;
+                wave.currentAlpha = wave.alpha * (1 - progress);
+            }
+        }
+
+        function drawImpactWaves() {
+            if (!impactWaves.length) return;
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            for (const wave of impactWaves) {
+                const radius = wave.currentRadius || wave.radius;
+                const alpha = clamp(wave.currentAlpha ?? wave.alpha, 0, 1);
+                const gradient = ctx.createRadialGradient(wave.x, wave.y, radius * 0.45, wave.x, wave.y, radius);
+                gradient.addColorStop(0, toColorWithAlpha(lightenColor(wave.color, 0.35), alpha * 0.55));
+                gradient.addColorStop(0.6, toColorWithAlpha(wave.color, alpha * 0.4));
+                gradient.addColorStop(1, toColorWithAlpha(wave.color, 0));
+                ctx.lineWidth = 2 + radius * 0.05;
+                ctx.strokeStyle = toColorWithAlpha(lightenColor(wave.color, 0.25), alpha * 0.9);
+                ctx.beginPath();
+                ctx.arc(wave.x, wave.y, radius, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(wave.x, wave.y, radius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        }
+
+        function triggerHardDropEffects(cells, dropDistance) {
+            const strength = clamp(dropDistance / 6, 0.45, 2.0);
+            const trailStep = Math.max(1, Math.floor(dropDistance / 6));
+
+            for (const cell of cells) {
+                const centerX = (cell.x + 0.5) * BLOCK_SIZE;
+                const centerY = (cell.y + 0.5) * BLOCK_SIZE;
+
+                triggerImpactWave(centerX, centerY, strength, cell.color);
+                spawnParticlesAt(
+                    centerX,
+                    centerY,
+                    cell.color,
+                    Math.round(8 + strength * 10),
+                    220 + strength * 160
+                );
+
+                for (let offset = trailStep; offset <= dropDistance; offset += trailStep) {
+                    const trailY = centerY - offset * BLOCK_SIZE;
+                    if (trailY < -BLOCK_SIZE) break;
+                    spawnParticlesAt(
+                        centerX,
+                        trailY,
+                        lightenColor(cell.color, 0.4),
+                        2,
+                        120 + strength * 60
+                    );
+                }
+            }
+        }
+
+        function triggerLineEffect(row, baseColor, strength = 1) {
+            const clamped = clamp(strength, 1, 4);
+            lineEffects.push({
+                y: row * BLOCK_SIZE,
+                color: baseColor,
+                progress: 0,
+                strength: clamped
+            });
             if (lineEffects.length > 6) {
                 lineEffects.splice(0, lineEffects.length - 6);
             }
@@ -510,8 +626,10 @@
 
         function updateLineEffects(delta) {
             for (let i = lineEffects.length - 1; i >= 0; i--) {
-                lineEffects[i].progress += delta * 3.2;
-                if (lineEffects[i].progress >= 1) {
+                const effect = lineEffects[i];
+                const speed = clamp(3 - effect.strength * 0.4, 1.1, 3.2);
+                effect.progress += delta * speed;
+                if (effect.progress >= 1) {
                     lineEffects.splice(i, 1);
                 }
             }
@@ -521,25 +639,36 @@
             for (const effect of lineEffects) {
                 const intensity = 1 - clamp(effect.progress, 0, 1);
                 const eased = easeOutQuad(intensity);
+                const strength = effect.strength || 1;
                 ctx.save();
                 ctx.translate(0, effect.y);
-                ctx.globalAlpha = eased * 0.8;
+                ctx.globalAlpha = eased * (0.55 + strength * 0.18);
                 const gradient = ctx.createLinearGradient(0, 0, WIDTH, 0);
                 gradient.addColorStop(0, 'rgba(78, 246, 255, 0)');
-                gradient.addColorStop(0.5, toRGBA(effect.color, 0.85));
+                gradient.addColorStop(0.35, toColorWithAlpha(lightenColor(effect.color, 0.25), 0.6 + strength * 0.1));
+                gradient.addColorStop(0.5, toColorWithAlpha(effect.color, 0.85));
+                gradient.addColorStop(0.65, toColorWithAlpha(lightenColor(effect.color, 0.2), 0.6 + strength * 0.1));
                 gradient.addColorStop(1, 'rgba(78, 246, 255, 0)');
                 ctx.fillStyle = gradient;
-                ctx.fillRect(-20, -2, WIDTH + 40, BLOCK_SIZE + 4);
+                const verticalPadding = strength * 1.4;
+                ctx.fillRect(-20 - strength * 8, -2 - verticalPadding, WIDTH + 40 + strength * 16, BLOCK_SIZE + 4 + verticalPadding * 2);
 
-                ctx.globalAlpha = eased * 0.85;
-                ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
-                ctx.lineWidth = 2;
+                ctx.globalAlpha = eased * (0.6 + strength * 0.18);
+                ctx.strokeStyle = toColorWithAlpha('#ffffff', 0.6 + strength * 0.08);
+                ctx.lineWidth = 2 + strength * 0.9;
                 ctx.beginPath();
-                ctx.moveTo(-10, 1);
-                ctx.lineTo(WIDTH + 10, 1);
-                ctx.moveTo(-10, BLOCK_SIZE - 1);
-                ctx.lineTo(WIDTH + 10, BLOCK_SIZE - 1);
+                ctx.moveTo(-14 - strength * 4, 1 - verticalPadding * 0.5);
+                ctx.lineTo(WIDTH + 14 + strength * 4, 1 - verticalPadding * 0.5);
+                ctx.moveTo(-14 - strength * 4, BLOCK_SIZE - 1 + verticalPadding * 0.5);
+                ctx.lineTo(WIDTH + 14 + strength * 4, BLOCK_SIZE - 1 + verticalPadding * 0.5);
                 ctx.stroke();
+
+                if (strength >= 3) {
+                    ctx.globalAlpha = eased * 0.45;
+                    ctx.fillStyle = toRGBA(effect.color, 0.35);
+                    ctx.fillRect(-30, BLOCK_SIZE / 2 - 1, WIDTH + 60, 2);
+                }
+
                 ctx.restore();
             }
         }
@@ -611,6 +740,7 @@
             }
 
             drawLineEffects();
+            drawImpactWaves();
             drawParticles();
             drawOverlays();
         }
@@ -627,27 +757,50 @@
         }
 
         function clearLines() {
-            let linesCleared = 0;
+            const clearedRows = [];
             for (let y = ROWS - 1; y >= 0; y--) {
                 if (board[y].every(cell => cell !== 0)) {
-                    const snapshot = board[y].slice();
-                    const baseColor = snapshot.find(color => color) || '#4ef6ff';
-                    triggerLineEffect(y, baseColor);
-                    snapshot.forEach((color, x) => {
-                        if (!color) return;
-                        spawnParticlesAt((x + 0.5) * BLOCK_SIZE, y * BLOCK_SIZE + BLOCK_SIZE / 2, color, 5, 150);
+                    clearedRows.push({
+                        index: y,
+                        snapshot: board[y].slice()
                     });
-                    board.splice(y, 1);
-                    board.unshift(Array(COLS).fill(0));
-                    linesCleared++;
-                    y++;
                 }
             }
 
-            if (linesCleared > 0) {
-                score += [40, 100, 300, 1200][linesCleared - 1] || 0;
-                updateScore(score);
+            const linesCleared = clearedRows.length;
+            if (!linesCleared) {
+                return;
             }
+
+            for (const row of clearedRows) {
+                const baseColor = row.snapshot.find(color => color) || '#4ef6ff';
+                triggerLineEffect(row.index, baseColor, linesCleared);
+                triggerImpactWave(
+                    WIDTH / 2,
+                    row.index * BLOCK_SIZE + BLOCK_SIZE / 2,
+                    0.6 + linesCleared * 0.45,
+                    baseColor
+                );
+                row.snapshot.forEach((color, x) => {
+                    if (!color) return;
+                    const centerX = (x + 0.5) * BLOCK_SIZE;
+                    const centerY = row.index * BLOCK_SIZE + BLOCK_SIZE / 2;
+                    const count = Math.round(5 + linesCleared * 4 + Math.random() * 3);
+                    const speed = 150 + linesCleared * 70;
+                    spawnParticlesAt(centerX, centerY, color, count, speed);
+                });
+            }
+
+            const sortedRows = clearedRows.map(row => row.index).sort((a, b) => b - a);
+            for (const index of sortedRows) {
+                board.splice(index, 1);
+            }
+            for (let i = 0; i < linesCleared; i++) {
+                board.unshift(Array(COLS).fill(0));
+            }
+
+            score += [40, 100, 300, 1200][linesCleared - 1] || 0;
+            updateScore(score);
         }
 
         function mergePiece() {
@@ -683,7 +836,12 @@
         }
 
         function hardDrop() {
+            if (!currentPiece) return;
+            const startY = currentPiece.y;
             while (currentPiece.move(0, 1)) {}
+            const dropDistance = Math.max(0, currentPiece.y - startY);
+            const landingCells = getPieceCells(currentPiece);
+            triggerHardDropEffects(landingCells, dropDistance);
             mergePiece();
             if (!gameOverState.active) {
                 currentPiece = new Piece();
@@ -764,6 +922,7 @@
             }
 
             updateParticles(delta);
+            updateImpactWaves(delta);
             updateLineEffects(delta);
             pauseOverlayAlpha += (pauseOverlayTarget - pauseOverlayAlpha) * Math.min(1, delta * 8);
             const targetGameOverAlpha = gameOverState.active ? 1 : 0;
