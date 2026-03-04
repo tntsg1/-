@@ -86,6 +86,10 @@
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     document.body.appendChild(renderer.domElement);
+    renderer.domElement.tabIndex = 1;
+    renderer.domElement.style.outline = 'none';
+    renderer.domElement.focus();
+    addEventListener('pointerdown', () => renderer.domElement.focus());
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x070b12);
@@ -221,7 +225,7 @@
 
       const carMaterial = new CANNON.Material('car');
       world.addContactMaterial(new CANNON.ContactMaterial(carMaterial, roadMaterial, {
-        friction: 0.95,
+        friction: 0.72,
         restitution: 0.0,
         contactEquationStiffness: 1e7,
         contactEquationRelaxation: 3
@@ -250,16 +254,17 @@
         this.lapStart = 0;
         this.bestLap = Infinity;
         this.totalTime = 0;
+        this.stuckTimer = 0;
 
         this.params = {
           mass: 1320,
           wheelBase: 2.6,
           track: 1.55,
           cgHeight: 0.48,
-          engineForce: 9100,
-          brakeForce: 12800,
-          drag: 0.37,
-          rolling: 14.4,
+          engineForce: 26000,
+          brakeForce: 18000,
+          drag: 0.16,
+          rolling: 3.2,
           maxSteer: 0.6,
           cornerStiff: 95,
           traction: 1.16
@@ -275,15 +280,16 @@
         // Keep cars stable at spawn: collide with track/walls, not with each other.
         this.body.collisionFilterGroup = 2;
         this.body.collisionFilterMask = 1;
+        this.body.angularFactor = new CANNON.Vec3(0, 1, 0);
         const chassis = new CANNON.Box(new CANNON.Vec3(0.95, 0.28, 2.0));
         const cabin = new CANNON.Box(new CANNON.Vec3(0.8, 0.24, 0.9));
         const bumper = new CANNON.Box(new CANNON.Vec3(0.98, 0.18, 0.35));
         this.body.addShape(chassis, new CANNON.Vec3(0, 0.35, 0));
         this.body.addShape(cabin, new CANNON.Vec3(0, 0.72, -0.1));
         this.body.addShape(bumper, new CANNON.Vec3(0, 0.22, 2.05));
-        const wheelShape = new CANNON.Sphere(0.35);
-        const wheelOffsets = [[-0.8, 0.18, 1.35], [0.8, 0.18, 1.35], [-0.8, 0.18, -1.35], [0.8, 0.18, -1.35]];
-        wheelOffsets.forEach(o => this.body.addShape(wheelShape, new CANNON.Vec3(o[0], o[1], o[2])));
+        const wheelCollider = new CANNON.Box(new CANNON.Vec3(0.18, 0.14, 0.24));
+        const wheelOffsets = [[-0.78, 0.12, 1.32], [0.78, 0.12, 1.32], [-0.78, 0.12, -1.32], [0.78, 0.12, -1.32]];
+        wheelOffsets.forEach(o => this.body.addShape(wheelCollider, new CANNON.Vec3(o[0], o[1], o[2])));
 
         this.spawnT = startT;
         this.placeOnTrack(startT);
@@ -315,7 +321,7 @@
         const tangent = trackCurve.getTangentAt(t).normalize();
         const side = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), tangent).normalize();
         const spawn = p.clone().addScaledVector(side, laneOffset).addScaledVector(tangent, backOffset);
-        this.body.position.set(spawn.x, spawn.y + 1.55, spawn.z);
+        this.body.position.set(spawn.x, spawn.y + 0.92, spawn.z);
         this.body.velocity.setZero();
         this.body.angularVelocity.setZero();
         this.body.quaternion.setFromEuler(0, Math.atan2(tangent.x, tangent.z), 0);
@@ -324,8 +330,6 @@
       updateVisual(dt) {
         this.group.position.set(this.body.position.x, this.body.position.y - 0.18, this.body.position.z);
         this.group.quaternion.set(this.body.quaternion.x, this.body.quaternion.y, this.body.quaternion.z, this.body.quaternion.w);
-        const roll = THREE.MathUtils.clamp(-this.body.angularVelocity.y * 0.08, -0.07, 0.07);
-        this.group.rotation.z += (roll - this.group.rotation.z) * Math.min(1, dt * 6);
         const wheelOffsets = [[-0.9, 0.28, 1.36], [0.9, 0.28, 1.36], [-0.9, 0.28, -1.36], [0.9, 0.28, -1.36]];
         this.wheels.forEach((w, i) => {
           w.position.set(...wheelOffsets[i]);
@@ -375,6 +379,17 @@
         const vLong = vel.dot(forward);
         const vLat = vel.dot(right);
 
+        if (this.isPlayer && input && input.throttle && !input.left && !input.right) {
+          const pt = getNearestT(this.body.position);
+          const look = trackCurve.getPointAt((pt + 0.015) % 1);
+          const toTarget = new THREE.Vector3(look.x - this.body.position.x, 0, look.z - this.body.position.z).normalize();
+          const cross = forward.x * toTarget.z - forward.z * toTarget.x;
+          const dot = THREE.MathUtils.clamp(forward.dot(toTarget), -1, 1);
+          const err = Math.atan2(cross, dot);
+          this.steer += THREE.MathUtils.clamp(err * 0.85, -dt * 0.65, dt * 0.65);
+          this.steer = THREE.MathUtils.clamp(this.steer, -this.params.maxSteer, this.params.maxSteer);
+        }
+
         const dragForce = -this.params.drag * vLong * Math.abs(vLong);
         const rollingForce = -this.params.rolling * vLong;
         let drive = this.throttle * this.params.engineForce;
@@ -397,6 +412,15 @@
         const fz = forward.z * (drive + dragForce + rollingForce) + right.z * lateralForce;
         this.body.applyForce(new CANNON.Vec3(fx, 0, fz), this.body.position);
 
+        // Keep the car planted and prevent drunken roll-over behavior.
+        const downforce = Math.min(4200, Math.abs(vLong) * 42);
+        this.body.applyForce(new CANNON.Vec3(0, -downforce, 0), this.body.position);
+        const up = new THREE.Vector3(0, 1, 0).applyQuaternion(
+          new THREE.Quaternion(this.body.quaternion.x, this.body.quaternion.y, this.body.quaternion.z, this.body.quaternion.w)
+        );
+        this.body.torque.x += up.z * 160;
+        this.body.torque.z += -up.x * 160;
+
         const yawTorque = this.steer * THREE.MathUtils.clamp(vLong / 9, -10, 10) * 240;
         this.body.torque.y += yawTorque;
 
@@ -404,10 +428,10 @@
         this.body.angularVelocity.x = THREE.MathUtils.clamp(this.body.angularVelocity.x, -1.2, 1.2);
         this.body.angularVelocity.z = THREE.MathUtils.clamp(this.body.angularVelocity.z, -1.2, 1.2);
 
-        // Anti-sink guard for flat physical road plane.
-        if (this.body.position.y < 0.42) {
-          this.body.position.y = 0.42;
-          if (this.body.velocity.y < 0) this.body.velocity.y = 0;
+        // Rescue only if car fell through world due numerical instability.
+        if (this.body.position.y < -1.5) {
+          this.body.position.y = 0.9;
+          this.body.velocity.y = 0;
         }
 
         if (Math.abs(vLat) > 9 && this.isPlayer) {
@@ -419,8 +443,22 @@
         const center = trackCurve.getPointAt(t);
         const off = new THREE.Vector3(this.body.position.x - center.x, 0, this.body.position.z - center.z).length();
         if (off > trackWidth * 1.4) {
-          this.body.velocity.scale(0.94, this.body.velocity);
-          this.body.angularVelocity.scale(0.92, this.body.angularVelocity);
+          this.body.velocity.scale(0.985, this.body.velocity);
+          this.body.angularVelocity.scale(0.95, this.body.angularVelocity);
+        }
+
+        if (this.isPlayer && input?.throttle) {
+          if (Math.abs(vLong) < 1.2 && vel.length() < 2.2) {
+            this.stuckTimer += dt;
+          } else {
+            this.stuckTimer = 0;
+          }
+          if (this.stuckTimer > 0.9) {
+            this.body.applyImpulse(new CANNON.Vec3(forward.x * 2200, 120, forward.z * 2200), this.body.position);
+            this.stuckTimer = 0;
+          }
+        } else {
+          this.stuckTimer = 0;
         }
       }
     }
@@ -453,7 +491,7 @@
       }
     }
 
-    const startGridT = 0.12;
+    const startGridT = 0.32;
     const player = new Car({ color: 0x43dbff, startT: startGridT, isPlayer: true });
     const aiCars = [
       new Car({ color: 0xff5f8b, startT: startGridT, ai: { maxSpeed: 160, lookAhead: 0.022, steerGain: 2.1, steerSpeed: 1.9, brakePower: 0.6, cornerSlow: 0.42 } }),
@@ -463,8 +501,8 @@
     const cars = [player, ...aiCars];
 
     function applyStartGrid() {
-      const lanes = [0, -2.2, 2.2, 0];
-      const back = [0, -9.0, -18.0, -27.0];
+      const lanes = [0, -1.4, 1.4, 0];
+      const back = [0, -14.0, -28.0, -42.0];
       cars.forEach((car, i) => car.placeOnTrack(startGridT, lanes[i], back[i]));
     }
     applyStartGrid();
@@ -473,19 +511,23 @@
     let paused = false;
     let raceTimeElapsed = 0;
 
+    function keyMatch(e, code, key) {
+      return e.code === code || e.key === key || e.key === key.toUpperCase();
+    }
+
     addEventListener('keydown', (e) => {
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
       if (e.repeat) return;
-      if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.throttle = true;
-      if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.brake = true;
-      if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = true;
-      if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = true;
-      if (e.code === 'Space') keys.handbrake = true;
-      if (e.code === 'KeyP') setPaused(!paused);
-      if (e.code === 'KeyR') resetRace();
-      if (e.code === 'KeyT') player.tcs = !player.tcs;
-      if (e.code === 'KeyY') player.esc = !player.esc;
-      if (e.code === 'KeyQ') {
+      if (keyMatch(e, 'KeyW', 'w') || e.code === 'ArrowUp') keys.throttle = true;
+      if (keyMatch(e, 'KeyS', 's') || e.code === 'ArrowDown') keys.brake = true;
+      if (keyMatch(e, 'KeyA', 'a') || e.code === 'ArrowLeft') keys.left = true;
+      if (keyMatch(e, 'KeyD', 'd') || e.code === 'ArrowRight') keys.right = true;
+      if (e.code === 'Space' || e.key === ' ') keys.handbrake = true;
+      if (keyMatch(e, 'KeyP', 'p')) setPaused(!paused);
+      if (keyMatch(e, 'KeyR', 'r')) resetRace();
+      if (keyMatch(e, 'KeyT', 't')) player.tcs = !player.tcs;
+      if (keyMatch(e, 'KeyY', 'y')) player.esc = !player.esc;
+      if (keyMatch(e, 'KeyQ', 'q')) {
         const modes = ['low', 'medium', 'high'];
         const idx = modes.indexOf(quality.mode);
         const next = modes[(idx + 1) % 3];
@@ -495,11 +537,11 @@
     });
     addEventListener('keyup', (e) => {
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
-      if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.throttle = false;
-      if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.brake = false;
-      if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = false;
-      if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = false;
-      if (e.code === 'Space') keys.handbrake = false;
+      if (keyMatch(e, 'KeyW', 'w') || e.code === 'ArrowUp') keys.throttle = false;
+      if (keyMatch(e, 'KeyS', 's') || e.code === 'ArrowDown') keys.brake = false;
+      if (keyMatch(e, 'KeyA', 'a') || e.code === 'ArrowLeft') keys.left = false;
+      if (keyMatch(e, 'KeyD', 'd') || e.code === 'ArrowRight') keys.right = false;
+      if (e.code === 'Space' || e.key === ' ') keys.handbrake = false;
     });
 
     function pollGamepad() {
