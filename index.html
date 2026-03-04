@@ -124,7 +124,7 @@
     world.addContactMaterial(new CANNON.ContactMaterial(carMat, wallMat, { friction: 0.52, restitution: 0.05 }));
 
     function buildTrack() {
-      const seg = 420;
+      const seg = 280;
       const left = [], right = [], center = [];
       for (let i = 0; i <= seg; i++) {
         const t = i / seg;
@@ -249,6 +249,8 @@
         };
 
         this.chassis = new CANNON.Body({ mass: this.cfg.mass, material: carMat });
+        this.chassis.collisionFilterGroup = 2;
+        this.chassis.collisionFilterMask = 1;
         this.chassis.angularDamping = 0.35;
         this.chassis.linearDamping = 0.03;
         this.chassis.addShape(new CANNON.Box(new CANNON.Vec3(0.95, 0.28, 1.85)), new CANNON.Vec3(0, 0.38, 0));
@@ -376,18 +378,25 @@
           this.chassis.angularVelocity.y *= 0.92;
         }
 
-        let engine = this.throttle * this.cfg.engine;
-        if (this.tcs && this.throttle > 0.3 && Math.abs(vLat) > 7) engine *= 0.7;
-        const brakeForce = this.brake * this.cfg.brake * Math.sign(vLong || 1);
+        let driveCmd = this.throttle;
+        let brakeCmd = this.brake;
+        const reverseAssist = this.brake > 0.08 && this.throttle < 0.08 && Math.abs(vLong) < 25;
+        if (reverseAssist) {
+          driveCmd = -this.brake;
+          brakeCmd = 0;
+        }
+
+        let engine = driveCmd * this.cfg.engine;
+        if (this.tcs && driveCmd > 0.3 && Math.abs(vLat) > 7) engine *= 0.7;
         const drag = this.cfg.drag * vLong * Math.abs(vLong);
         const rolling = this.cfg.rollRes * vLong;
 
-        const rearEngine = engine - brakeForce - drag - rolling;
+        const rearEngine = engine - drag - rolling;
         this.vehicle.applyEngineForce(-rearEngine, 2);
         this.vehicle.applyEngineForce(-rearEngine, 3);
 
-        const frontBrake = this.brake * this.cfg.brake * 1.1 + this.handbrake * 6;
-        const rearBrake = this.brake * this.cfg.brake * 0.65 + this.handbrake * this.cfg.brake * 1.2;
+        const frontBrake = brakeCmd * this.cfg.brake * 1.1 + this.handbrake * 6;
+        const rearBrake = brakeCmd * this.cfg.brake * 0.65 + this.handbrake * this.cfg.brake * 1.2;
         this.vehicle.setBrake(frontBrake, 0);
         this.vehicle.setBrake(frontBrake, 1);
         this.vehicle.setBrake(rearBrake, 2);
@@ -434,18 +443,21 @@
     el.resume.onclick = () => setPaused(false);
     el.restart.onclick = () => { resetRace(); setPaused(false); };
 
+    function k(e, code, key) {
+      return e.code === code || e.key === key || e.key === key.toUpperCase();
+    }
     function keyToggle(e, down) {
       if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space"].includes(e.code)) e.preventDefault();
-      if (e.code === 'KeyW' || e.code === 'ArrowUp') input.throttle = down;
-      if (e.code === 'KeyS' || e.code === 'ArrowDown') input.brake = down;
-      if (e.code === 'KeyA' || e.code === 'ArrowLeft') input.left = down;
-      if (e.code === 'KeyD' || e.code === 'ArrowRight') input.right = down;
-      if (e.code === 'Space') input.handbrake = down;
-      if (down && e.code === 'KeyP') setPaused(!paused);
-      if (down && e.code === 'KeyR') resetRace();
-      if (down && e.code === 'KeyT') player.tcs = !player.tcs;
-      if (down && e.code === 'KeyY') player.esc = !player.esc;
-      if (down && e.code === 'KeyQ') {
+      if (k(e, 'KeyW', 'w') || e.code === 'ArrowUp') input.throttle = down;
+      if (k(e, 'KeyS', 's') || e.code === 'ArrowDown') input.brake = down;
+      if (k(e, 'KeyA', 'a') || e.code === 'ArrowLeft') input.left = down;
+      if (k(e, 'KeyD', 'd') || e.code === 'ArrowRight') input.right = down;
+      if (e.code === 'Space' || e.key === ' ') input.handbrake = down;
+      if (down && k(e, 'KeyP', 'p')) setPaused(!paused);
+      if (down && k(e, 'KeyR', 'r')) resetRace();
+      if (down && k(e, 'KeyT', 't')) player.tcs = !player.tcs;
+      if (down && k(e, 'KeyY', 'y')) player.esc = !player.esc;
+      if (down && k(e, 'KeyQ', 'q')) {
         const modes = ['low','medium','high'];
         const next = modes[(modes.indexOf(el.quality.value) + 1) % 3];
         el.quality.value = next;
@@ -645,7 +657,7 @@
 
       const rk = rankings();
       el.speed.textContent = kmh.toFixed(0);
-      el.gear.textContent = merged.brake && kmh < 5 ? 'R' : kmh < 1 ? 'N' : 'D';
+      el.gear.textContent = (merged.brake && !merged.throttle) ? 'R' : (kmh < 1 ? 'N' : 'D');
       el.lap.textContent = `${Math.min(3, player.lap)} / 3`;
       el.lapTime.textContent = fmt(player.totalTime - player.lapStart);
       el.totalTime.textContent = fmt(player.totalTime);
