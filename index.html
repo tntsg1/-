@@ -254,7 +254,6 @@
         this.lapStart = 0;
         this.bestLap = Infinity;
         this.totalTime = 0;
-        this.stuckTimer = 0;
 
         this.params = {
           mass: 1320,
@@ -379,14 +378,15 @@
         const vLong = vel.dot(forward);
         const vLat = vel.dot(right);
 
-        if (this.isPlayer && input && input.throttle && !input.left && !input.right) {
+        if (this.isPlayer) {
           const pt = getNearestT(this.body.position);
-          const look = trackCurve.getPointAt((pt + 0.015) % 1);
+          const look = trackCurve.getPointAt((pt + 0.012) % 1);
           const toTarget = new THREE.Vector3(look.x - this.body.position.x, 0, look.z - this.body.position.z).normalize();
           const cross = forward.x * toTarget.z - forward.z * toTarget.x;
           const dot = THREE.MathUtils.clamp(forward.dot(toTarget), -1, 1);
           const err = Math.atan2(cross, dot);
-          this.steer += THREE.MathUtils.clamp(err * 0.85, -dt * 0.65, dt * 0.65);
+          const assist = (!input || (!input.left && !input.right)) ? 0.55 : 0.18;
+          this.steer += THREE.MathUtils.clamp(err * assist, -dt * 0.55, dt * 0.55);
           this.steer = THREE.MathUtils.clamp(this.steer, -this.params.maxSteer, this.params.maxSteer);
         }
 
@@ -441,25 +441,15 @@
 
         const t = getNearestT(this.body.position);
         const center = trackCurve.getPointAt(t);
-        const off = new THREE.Vector3(this.body.position.x - center.x, 0, this.body.position.z - center.z).length();
-        if (off > trackWidth * 1.4) {
-          this.body.velocity.scale(0.985, this.body.velocity);
-          this.body.angularVelocity.scale(0.95, this.body.angularVelocity);
+        const toCenter = new THREE.Vector3(center.x - this.body.position.x, 0, center.z - this.body.position.z);
+        const off = toCenter.length();
+        if (off > trackWidth * 0.95) {
+          toCenter.normalize();
+          const recover = Math.min(9000, (off - trackWidth * 0.95) * 2400);
+          this.body.applyForce(new CANNON.Vec3(toCenter.x * recover, 0, toCenter.z * recover), this.body.position);
+          this.body.velocity.scale(0.992, this.body.velocity);
         }
 
-        if (this.isPlayer && input?.throttle) {
-          if (Math.abs(vLong) < 1.2 && vel.length() < 2.2) {
-            this.stuckTimer += dt;
-          } else {
-            this.stuckTimer = 0;
-          }
-          if (this.stuckTimer > 0.9) {
-            this.body.applyImpulse(new CANNON.Vec3(forward.x * 2200, 120, forward.z * 2200), this.body.position);
-            this.stuckTimer = 0;
-          }
-        } else {
-          this.stuckTimer = 0;
-        }
       }
     }
 
@@ -491,7 +481,7 @@
       }
     }
 
-    const startGridT = 0.32;
+    const startGridT = 0.02;
     const player = new Car({ color: 0x43dbff, startT: startGridT, isPlayer: true });
     const aiCars = [
       new Car({ color: 0xff5f8b, startT: startGridT, ai: { maxSpeed: 160, lookAhead: 0.022, steerGain: 2.1, steerSpeed: 1.9, brakePower: 0.6, cornerSlow: 0.42 } }),
@@ -707,7 +697,7 @@
       };
 
       player.physicsStep(dt, mergedInput);
-      aiCars.forEach(car => { if (raceTimeElapsed > 1.2) car.controlFromAI(dt); car.physicsStep(dt); });
+      aiCars.forEach(car => { if (raceTimeElapsed > 2.0) car.controlFromAI(dt); car.physicsStep(dt); });
       world.step(1 / 120, dt, 3);
 
       cars.forEach(car => {
