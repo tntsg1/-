@@ -1,1379 +1,681 @@
-<!DOCTYPE html>
-<html lang="zh">
+<!doctype html>
+<html lang="zh-CN">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>俄罗斯方块</title>
-    <style>
-        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap');
-        
-        body {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            height: 100vh;
-            margin: 0;
-            background: linear-gradient(135deg, #1a1a1a 0%, #2a2a2a 100%);
-            font-family: 'Orbitron', sans-serif;
-            color: #fff;
-            overflow: hidden;
-        }
-        
-        .game-container {
-            display: flex;
-            gap: 20px;
-            position: relative;
-            perspective: 1000px;
-        }
-        
-        .info-panel {
-            display: flex;
-            flex-direction: column;
-            gap: 20px;
-            background: rgba(0, 0, 0, 0.7);
-            padding: 25px;
-            border-radius: 15px;
-            border: 1px solid rgba(0, 255, 255, 0.1);
-            backdrop-filter: blur(10px);
-            box-shadow: 0 0 20px rgba(0, 255, 255, 0.1);
-        }
-        
-        .score {
-            font-size: 28px;
-            text-shadow: 0 0 10px rgba(0, 255, 255, 0.5);
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 10px;
-        }
-        
-        .score-value {
-            font-size: 36px;
-            color: #0ff;
-            text-shadow: 0 0 15px rgba(0, 255, 255, 0.7);
-        }
-        
-        .controls {
-            font-size: 16px;
-            background: rgba(255, 255, 255, 0.05);
-            padding: 20px;
-            border-radius: 10px;
-            border: 1px solid rgba(255, 255, 255, 0.1);
-        }
-        
-        .controls h3 {
-            color: #0ff;
-            margin: 0 0 15px 0;
-            text-align: center;
-        }
-        
-        .control-item {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            margin: 10px 0;
-        }
-        
-        .key-icon {
-            background: rgba(0, 255, 255, 0.1);
-            border: 1px solid rgba(0, 255, 255, 0.3);
-            padding: 5px 10px;
-            border-radius: 5px;
-            min-width: 30px;
-            text-align: center;
-            font-size: 14px;
-            box-shadow: 0 0 10px rgba(0, 255, 255, 0.2);
-        }
-        
-        @keyframes scoreChange {
-            0% { transform: scale(1); }
-            50% { transform: scale(1.2); }
-            100% { transform: scale(1); }
-        }
-        
-        .score-change {
-            animation: scoreChange 0.3s ease-out;
-        }
-        
-        canvas {
-            border: 2px solid #444;
-            background-color: rgba(0, 0, 0, 0.8);
-            box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
-            border-radius: 5px;
-            transform: perspective(1000px) rotateX(10deg);
-            transform-style: preserve-3d;
-        }
-        #particleCanvas {
-            position: fixed;
-            top: 0;
-            left: 0;
-            pointer-events: none;
-            z-index: -1;
-        }
-    </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Apex Circuit Racer</title>
+  <style>
+    :root { color-scheme: dark; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #060912; font-family: Inter, system-ui, sans-serif; }
+    #hud {
+      position: fixed; left: 12px; top: 12px; z-index: 10;
+      min-width: 280px; padding: 12px 14px; border-radius: 12px;
+      background: rgba(8, 13, 28, .68); border: 1px solid rgba(108, 156, 255, .35);
+      box-shadow: 0 8px 24px rgba(0,0,0,.35); backdrop-filter: blur(8px);
+    }
+    #hud .speed { color: #9ad7ff; font-size: 40px; line-height: 1; font-weight: 800; }
+    #hud .speed small { font-size: 18px; opacity: .8; }
+    #hud .row { margin-top: 3px; display:flex; justify-content:space-between; font-size:14px; }
+    #notice {
+      position: fixed; right: 12px; top: 12px; z-index: 10; padding: 8px 12px; border-radius: 10px;
+      background: rgba(8, 13, 28, .68); border: 1px solid rgba(108, 156, 255, .35); font-size: 12px;
+    }
+    #menu {
+      position: fixed; inset: 0; z-index: 20; display: none; place-items: center;
+      background: rgba(0,0,0,.62);
+    }
+    #menu .card {
+      width: min(92vw, 440px); border-radius: 14px; padding: 18px;
+      background: rgba(9, 12, 24, .95); border: 1px solid rgba(124, 170, 255, .35);
+    }
+    button, select {
+      background: linear-gradient(135deg,#3f80ff,#77a6ff); color:white; border:0; border-radius:8px;
+      padding: 9px 12px; cursor:pointer; font-weight:700;
+    }
+    .muted { color: #a7badb; font-size: 13px; line-height: 1.6; }
+  </style>
 </head>
 <body>
-    <canvas id="particleCanvas"></canvas>
-    <div class="game-container">
-        <canvas id="gameCanvas" width="300" height="600"></canvas>
-        <div class="info-panel">
-            <div class="score">
-                分数
-                <div id="score" class="score-value">0</div>
-            </div>
-            <div class="controls">
-                <h3>操作说明</h3>
-                <div class="control-item">
-                    <div class="key-icon">←</div>
-                    <div class="key-icon">→</div>
-                    <span>左右移动</span>
-                </div>
-                <div class="control-item">
-                    <div class="key-icon">↑</div>
-                    <span>旋转</span>
-                </div>
-                <div class="control-item">
-                    <div class="key-icon">↓</div>
-                    <span>加速下落</span>
-                </div>
-                <div class="control-item">
-                    <div class="key-icon">空格</div>
-                    <span>直接落下</span>
-                </div>
-            </div>
-        </div>
+  <div id="hud">
+    <div class="speed"><span id="speed">0</span> <small>km/h</small></div>
+    <div class="row"><span>挡位</span><strong id="gear">N</strong></div>
+    <div class="row"><span>圈数</span><strong id="lap">1 / 3</strong></div>
+    <div class="row"><span>当前圈</span><strong id="lapTime">00:00.000</strong></div>
+    <div class="row"><span>总时间</span><strong id="totalTime">00:00.000</strong></div>
+    <div class="row"><span>最佳圈</span><strong id="bestLap">--:--.---</strong></div>
+    <div class="row"><span>排名</span><strong id="rank">1 / 4</strong></div>
+    <div class="row"><span>TCS / ESC</span><strong id="assist">ON / ON</strong></div>
+  </div>
+  <div id="notice">WASD / 方向键 · 空格手刹 · P暂停 · R重置 · T切TCS · Y切ESC · Q画质</div>
+
+  <div id="menu">
+    <div class="card">
+      <h2 style="margin:0 0 8px;">比赛暂停</h2>
+      <p class="muted">W/↑油门，S/↓刹车，A/D转向，空格手刹。支持手柄：LS转向、RT油门、LT刹车。</p>
+      <p class="muted">质量档位：</p>
+      <select id="quality">
+        <option value="low">低</option>
+        <option value="medium" selected>中</option>
+        <option value="high">高</option>
+      </select>
+      <div style="margin-top:12px; display:flex; gap:8px;">
+        <button id="resume">继续</button>
+        <button id="restart">重新开始</button>
+      </div>
     </div>
+  </div>
 
-    <script>
-        const canvas = document.getElementById('gameCanvas');
-        const ctx = canvas.getContext('2d');
-        const scoreElement = document.getElementById('score');
+  <script type="module">
+    import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js';
+    import * as CANNON from 'https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js';
 
-        // 设置粒子画布
-        const particleCanvas = document.getElementById('particleCanvas');
-        const particleCtx = particleCanvas.getContext('2d');
-        particleCanvas.width = window.innerWidth;
-        particleCanvas.height = window.innerHeight;
+    const el = {
+      speed: document.getElementById('speed'), gear: document.getElementById('gear'), lap: document.getElementById('lap'),
+      lapTime: document.getElementById('lapTime'), totalTime: document.getElementById('totalTime'), bestLap: document.getElementById('bestLap'),
+      rank: document.getElementById('rank'), assist: document.getElementById('assist'),
+      menu: document.getElementById('menu'), quality: document.getElementById('quality'), resume: document.getElementById('resume'), restart: document.getElementById('restart')
+    };
 
-        // 获取游戏画布的实际位置
-        const gameRect = canvas.getBoundingClientRect();
-        
-        const BLOCK_SIZE = 30;
-        const COLS = 10;
-        const ROWS = 20;
-        
-        let score = 0;
-        let board = Array(ROWS).fill().map(() => Array(COLS).fill(0));
-        let currentPiece = null;
-        let ghostPiece = null;
-        let animationId = null;
-        let lastDropTime = 0;
-        let dropInterval = 1000; // 1秒下落一次
-        let isPaused = false;
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.body.appendChild(renderer.domElement);
+    renderer.domElement.tabIndex = 0;
+    renderer.domElement.focus();
+    addEventListener('pointerdown', () => renderer.domElement.focus());
 
-        const SHAPES = [
-            [[1, 1, 1, 1]], // I
-            [[1, 1], [1, 1]], // O
-            [[1, 1, 1], [0, 1, 0]], // T
-            [[1, 1, 1], [1, 0, 0]], // L
-            [[1, 1, 1], [0, 0, 1]], // J
-            [[1, 1, 0], [0, 1, 1]], // S
-            [[0, 1, 1], [1, 1, 0]]  // Z
-        ];
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x070b12);
+    scene.fog = new THREE.FogExp2(0x060a10, 0.008);
 
-        const COLORS = [
-            '#00f0f0', // cyan
-            '#f0f000', // yellow
-            '#a000f0', // purple
-            '#f0a000', // orange
-            '#0000f0', // blue
-            '#00f000', // green
-            '#f00000'  // red
-        ];
+    const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 3000);
 
-        class Piece {
-            constructor(shape = null, color = null) {
-                const randomIndex = Math.floor(Math.random() * SHAPES.length);
-                this.shape = shape || SHAPES[randomIndex];
-                this.color = color || COLORS[randomIndex];
-                this.x = Math.floor((COLS - this.shape[0].length) / 2);
-                this.y = 0;
-                this.rotationAngle = 0;
-                this.isRotating = false;
-                this.trailParticles = [];
-                this.lastPositions = [];
-                this.previousPositions = [];  // 用于存储前几帧的位置
-                this.trailOpacity = 1;  // 拖影透明度
-                
-                // 检查初始位置是否已有方块
-                if (this.collision(0, 0)) {
-                    gameOver();
-                }
-            }
+    const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
+    world.broadphase = new CANNON.SAPBroadphase(world);
+    world.solver.iterations = 18;
+    world.solver.tolerance = 0.0005;
 
-            async rotate() {
-                if (this.isRotating) return;
-                
-                const newShape = Array(this.shape[0].length).fill()
-                    .map(() => Array(this.shape.length).fill(0));
-                
-                for (let y = 0; y < this.shape.length; y++) {
-                    for (let x = 0; x < this.shape[y].length; x++) {
-                        newShape[x][this.shape.length - 1 - y] = this.shape[y][x];
-                    }
-                }
+    scene.add(new THREE.AmbientLight(0xcdd8f5, 0.58));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.25);
+    sun.position.set(130, 180, 70);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -260; sun.shadow.camera.right = 260;
+    sun.shadow.camera.top = 260; sun.shadow.camera.bottom = -260;
+    sun.shadow.bias = -0.00005;
+    scene.add(sun);
 
-                if (!this.collision(0, 0, newShape)) {
-                    this.isRotating = true;
-                    const centerX = (this.x + this.shape[0].length / 2) * BLOCK_SIZE;
-                    const centerY = (this.y + this.shape.length / 2) * BLOCK_SIZE;
-                    
-                    // 旋转动画
-                    const steps = 8;
-                    for (let i = 0; i <= steps; i++) {
-                        this.rotationAngle = (i / steps) * Math.PI / 2;
-                        
-                        // 创建旋转特效
-                        for (let y = 0; y < this.shape.length; y++) {
-                            for (let x = 0; x < this.shape[y].length; x++) {
-                                if (this.shape[y][x]) {
-                                    const angle = this.rotationAngle + Math.PI * 2 * (i / steps);
-                                    const radius = BLOCK_SIZE;
-                                    const px = centerX + Math.cos(angle) * radius;
-                                    const py = centerY + Math.sin(angle) * radius;
-                                    particles.push(new Particle(px, py, this.color, 'rotateTrail'));
-                                }
-                            }
-                        }
-                        
-                        draw();
-                        await new Promise(resolve => setTimeout(resolve, 15));
-                    }
-                    
-                    this.shape = newShape;
-                    this.rotationAngle = 0;
-                    this.isRotating = false;
-                    draw(); // 立即更新显示
-                }
-            }
+    const route = [
+      new THREE.Vector3(0, 0, 0), new THREE.Vector3(90, 1.8, 15), new THREE.Vector3(145, 4.8, 85),
+      new THREE.Vector3(95, 6.2, 175), new THREE.Vector3(-10, 4.2, 205), new THREE.Vector3(-118, 1.3, 150),
+      new THREE.Vector3(-155, -0.8, 50), new THREE.Vector3(-110, 1.5, -55), new THREE.Vector3(-20, 2.0, -98),
+      new THREE.Vector3(78, 0.4, -62)
+    ];
+    const curve = new THREE.CatmullRomCurve3(route, true, 'centripetal');
+    const ROAD_W = 15;
+    const WALL_H = 2.4;
 
-            collision(moveX, moveY, shape = this.shape) {
-                for (let y = 0; y < shape.length; y++) {
-                    for (let x = 0; x < shape[y].length; x++) {
-                        if (shape[y][x]) {
-                            const newX = this.x + x + moveX;
-                            const newY = this.y + y + moveY;
-                            
-                            if (newX < 0 || newX >= COLS || newY >= ROWS) return true;
-                            if (newY >= 0 && board[newY][newX]) return true;
-                        }
-                    }
-                }
-                return false;
-            }
+    const roadMat = new CANNON.Material('road');
+    const wallMat = new CANNON.Material('wall');
+    const carMat = new CANNON.Material('car');
+    world.addContactMaterial(new CANNON.ContactMaterial(carMat, roadMat, { friction: 0.96, restitution: 0.0, contactEquationStiffness: 1e8 }));
+    world.addContactMaterial(new CANNON.ContactMaterial(carMat, wallMat, { friction: 0.52, restitution: 0.05 }));
 
-            move(dx, dy) {
-                if (!this.collision(dx, dy)) {
-                    // 记录移动前的位置
-                    this.previousPositions.unshift({
-                        x: this.x,
-                        y: this.y,
-                        opacity: 1
-                    });
-                    
-                    // 只保留最近5帧的位置
-                    if (this.previousPositions.length > 5) {
-                        this.previousPositions.pop();
-                    }
-                    
-                    this.x += dx;
-                    this.y += dy;
-                    
-                    // 更新所有历史位置的透明度
-                    this.previousPositions.forEach((pos, index) => {
-                        pos.opacity = 1 - (index + 1) * 0.2;
-                    });
-                    
-                    return true;
-                }
-                return false;
-            }
+    function buildTrack() {
+      const seg = 280;
+      const left = [], right = [], center = [];
+      for (let i = 0; i <= seg; i++) {
+        const t = i / seg;
+        const p = curve.getPointAt(t);
+        const tan = curve.getTangentAt(t).normalize();
+        const side = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), tan).normalize();
+        center.push(p);
+        left.push(p.clone().addScaledVector(side, ROAD_W * 0.5));
+        right.push(p.clone().addScaledVector(side, -ROAD_W * 0.5));
+      }
 
-            getGhostPosition() {
-                let ghostY = this.y;
-                while (!this.collision(0, ghostY - this.y + 1)) {
-                    ghostY++;
-                }
-                return ghostY;
-            }
-        }
+      const pos = [];
+      for (let i = 0; i < seg; i++) {
+        const l0 = left[i], r0 = right[i], l1 = left[i + 1], r1 = right[i + 1];
+        pos.push(l0.x,l0.y,l0.z, r0.x,r0.y,r0.z, l1.x,l1.y,l1.z);
+        pos.push(r0.x,r0.y,r0.z, r1.x,r1.y,r1.z, l1.x,l1.y,l1.z);
 
-        function drawBlock(x, y, color, isGhost = false, rotation = 0, opacity = 1) {
-            const blockX = x * BLOCK_SIZE + BLOCK_SIZE / 2;
-            const blockY = y * BLOCK_SIZE + BLOCK_SIZE / 2;
+        const c0 = center[i], c1 = center[i + 1];
+        const len = c0.distanceTo(c1);
+        const mid = c0.clone().add(c1).multiplyScalar(0.5);
+        const tan = c1.clone().sub(c0).normalize();
+        const yaw = Math.atan2(tan.x, tan.z);
+        const pitch = -Math.atan2(c1.y - c0.y, Math.max(0.001, Math.hypot(c1.x - c0.x, c1.z - c0.z)));
 
-            ctx.save();
-            ctx.translate(blockX, blockY);
-            if (rotation !== 0) {
-                ctx.rotate(rotation);
-            }
-            ctx.translate(-BLOCK_SIZE / 2, -BLOCK_SIZE / 2);
-            ctx.globalAlpha = opacity;
+        const slab = new CANNON.Body({ mass: 0, material: roadMat });
+        slab.addShape(new CANNON.Box(new CANNON.Vec3(ROAD_W * 0.5, 0.4, Math.max(1.2, len * 0.58))));
+        slab.position.set(mid.x, mid.y - 0.42, mid.z);
+        slab.quaternion.setFromEuler(pitch, yaw, 0, 'YXZ');
+        world.addBody(slab);
+      }
 
-            if (!isGhost) {
-                // 增强玻璃质感效果
-                const glassGradient = ctx.createLinearGradient(0, 0, BLOCK_SIZE, BLOCK_SIZE);
-                glassGradient.addColorStop(0, `${lightenColor(color, 40)}dd`);
-                glassGradient.addColorStop(0.3, `${lightenColor(color, 20)}ee`);
-                glassGradient.addColorStop(0.7, `${color}ee`);
-                glassGradient.addColorStop(1, `${darkenColor(color, 20)}dd`);
-                
-                ctx.fillStyle = glassGradient;
-                ctx.fillRect(0, 0, BLOCK_SIZE - 1, BLOCK_SIZE - 1);
-                
-                // 增强发光边缘
-                ctx.strokeStyle = lightenColor(color, 60);
-                ctx.lineWidth = 2;
-                ctx.shadowColor = color;
-                ctx.shadowBlur = 8;
-                ctx.strokeRect(0, 0, BLOCK_SIZE - 1, BLOCK_SIZE - 1);
-            } else {
-                // 增强幽灵方块效果
-                ctx.fillStyle = `${color}22`;
-                ctx.strokeStyle = `${color}66`;
-                ctx.setLineDash([4, 4]);
-                ctx.fillRect(0, 0, BLOCK_SIZE - 1, BLOCK_SIZE - 1);
-                ctx.strokeRect(0, 0, BLOCK_SIZE - 1, BLOCK_SIZE - 1);
-                
-                // 添加幽灵光晕
-                const ghostGlow = ctx.createRadialGradient(
-                    BLOCK_SIZE/2, BLOCK_SIZE/2, 0,
-                    BLOCK_SIZE/2, BLOCK_SIZE/2, BLOCK_SIZE
-                );
-                ghostGlow.addColorStop(0, `${color}22`);
-                ghostGlow.addColorStop(1, 'rgba(255, 255, 255, 0)');
-                ctx.fillStyle = ghostGlow;
-                ctx.fillRect(-BLOCK_SIZE/2, -BLOCK_SIZE/2, BLOCK_SIZE*2, BLOCK_SIZE*2);
-            }
+      const roadGeo = new THREE.BufferGeometry();
+      roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      roadGeo.computeVertexNormals();
+      const roadMesh = new THREE.Mesh(roadGeo, new THREE.MeshStandardMaterial({ color: 0x30343c, roughness: 0.9, metalness: 0.06 }));
+      roadMesh.receiveShadow = true;
+      scene.add(roadMesh);
 
-            ctx.restore();
-        }
+      const ground = new THREE.Mesh(new THREE.PlaneGeometry(1800, 1800), new THREE.MeshStandardMaterial({ color: 0x0d1520, roughness: 1, metalness: 0 }));
+      ground.rotation.x = -Math.PI / 2;
+      ground.position.y = -2;
+      ground.receiveShadow = true;
+      scene.add(ground);
 
-        // 颜色处理工具函数
-        function lightenColor(color, percent) {
-            const num = parseInt(color.replace('#', ''), 16);
-            const amt = Math.round(2.55 * percent);
-            const R = (num >> 16) + amt;
-            const G = (num >> 8 & 0x00FF) + amt;
-            const B = (num & 0x0000FF) + amt;
-            return '#' + (
-                0x1000000 +
-                (R < 255 ? R < 1 ? 0 : R : 255) * 0x10000 +
-                (G < 255 ? G < 1 ? 0 : G : 255) * 0x100 +
-                (B < 255 ? B < 1 ? 0 : B : 255)
-            ).toString(16).slice(1);
-        }
+      const wallGeo = new THREE.BoxGeometry(1.2, WALL_H, 4.2);
+      const wallVisualMat = new THREE.MeshStandardMaterial({ color: 0x8890a2, roughness: 0.62, metalness: 0.28 });
+      for (let i = 0; i < seg; i += 2) {
+        const p = center[i];
+        const t = i / seg;
+        const tan = curve.getTangentAt(t).normalize();
+        const side = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), tan).normalize();
+        const yaw = Math.atan2(tan.x, tan.z);
 
-        function darkenColor(color, percent) {
-            const num = parseInt(color.replace('#', ''), 16);
-            const amt = Math.round(2.55 * percent);
-            const R = (num >> 16) - amt;
-            const G = (num >> 8 & 0x00FF) - amt;
-            const B = (num & 0x0000FF) - amt;
-            return '#' + (
-                0x1000000 +
-                (R > 0 ? R : 0) * 0x10000 +
-                (G > 0 ? G : 0) * 0x100 +
-                (B > 0 ? B : 0)
-            ).toString(16).slice(1);
-        }
+        [-1, 1].forEach(sign => {
+          const wp = p.clone().addScaledVector(side, sign * (ROAD_W * 0.56));
+          const y = wp.y + WALL_H * 0.5;
+          const m = new THREE.Mesh(wallGeo, wallVisualMat);
+          m.position.set(wp.x, y, wp.z);
+          m.rotation.y = yaw;
+          m.castShadow = true; m.receiveShadow = true;
+          scene.add(m);
 
-        // 修改绘制函数
-        function draw() {
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            drawGrid();
-            
-            // 绘制已固定的方块
-            for (let y = 0; y < ROWS; y++) {
-                for (let x = 0; x < COLS; x++) {
-                    if (board[y][x]) {
-                        drawBlock(x, y, board[y][x]);
-                    }
-                }
-            }
+          const b = new CANNON.Body({ mass: 0, material: wallMat });
+          b.addShape(new CANNON.Box(new CANNON.Vec3(0.6, WALL_H * 0.5, 2.1)));
+          b.position.set(wp.x, y, wp.z);
+          b.quaternion.setFromEuler(0, yaw, 0);
+          world.addBody(b);
+        });
+      }
+    }
+    buildTrack();
 
-            // 绘制幽灵方块
-            if (currentPiece) {
-                const ghostY = currentPiece.getGhostPosition();
-                for (let y = 0; y < currentPiece.shape.length; y++) {
-                    for (let x = 0; x < currentPiece.shape[y].length; x++) {
-                        if (currentPiece.shape[y][x]) {
-                            drawBlock(currentPiece.x + x, ghostY + y, currentPiece.color, true);
-                        }
-                    }
-                }
-            }
+    const checkpoints = Array.from({ length: 24 }, (_, i) => ({ t: i / 24, radius: 12 }));
 
-            // 绘制当前方块的拖影
-            if (currentPiece) {
-                // 先绘制历史位置（拖影）
-                currentPiece.previousPositions.forEach(pos => {
-                    for (let y = 0; y < currentPiece.shape.length; y++) {
-                        for (let x = 0; x < currentPiece.shape[y].length; x++) {
-                            if (currentPiece.shape[y][x]) {
-                                drawBlock(
-                                    pos.x + x,
-                                    pos.y + y,
-                                    currentPiece.color,
-                                    false,
-                                    0,
-                                    pos.opacity * 0.3  // 降低拖影透明度
-                                );
-                            }
-                        }
-                    }
-                });
+    function fmt(t) {
+      if (!Number.isFinite(t)) return '--:--.---';
+      const ms = Math.floor((t % 1) * 1000).toString().padStart(3, '0');
+      const sec = Math.floor(t) % 60;
+      const min = Math.floor(t / 60);
+      return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${ms}`;
+    }
 
-                // 绘制当前方块
-                for (let y = 0; y < currentPiece.shape.length; y++) {
-                    for (let x = 0; x < currentPiece.shape[y].length; x++) {
-                        if (currentPiece.shape[y][x]) {
-                            drawBlock(
-                                currentPiece.x + x,
-                                currentPiece.y + y,
-                                currentPiece.color,
-                                false,
-                                currentPiece.isRotating ? currentPiece.rotationAngle : 0,
-                                1
-                            );
-                        }
-                    }
-                }
-            }
-        }
+    function nearestT(v) {
+      let bestT = 0, bestD = Infinity;
+      for (let i = 0; i < 220; i++) {
+        const t = i / 220;
+        const p = curve.getPointAt(t);
+        const d = (v.x - p.x) ** 2 + (v.z - p.z) ** 2;
+        if (d < bestD) { bestD = d; bestT = t; }
+      }
+      return bestT;
+    }
 
-        // 添加震动效果
-        let shakeIntensity = 0;
-        let shakeDecay = 0.9;
-        let shakeOffsetX = 0;
-        let shakeOffsetY = 0;
+    class Car {
+      constructor({ color, startT, lane = 0, ai = null }) {
+        this.ai = ai;
+        this.tcs = true;
+        this.esc = true;
+        this.steer = 0;
+        this.throttle = 0;
+        this.brake = 0;
+        this.handbrake = 0;
+        this.totalTime = 0;
+        this.lap = 1;
+        this.nextCP = 0;
+        this.lapStart = 0;
+        this.bestLap = Infinity;
+        this.finished = false;
 
-        function applyShake() {
-            if (shakeIntensity > 0) {
-                const angle = Math.random() * Math.PI * 2;
-                shakeOffsetX = Math.cos(angle) * shakeIntensity;
-                shakeOffsetY = Math.sin(angle) * shakeIntensity;
-                shakeIntensity *= 0.85;
-                if (shakeIntensity < 0.5) shakeIntensity = 0;
-            }
-        }
+        this.cfg = {
+          mass: 1280,
+          wheelBase: 2.72,
+          trackF: 1.62,
+          trackR: 1.60,
+          cgHeight: 0.42,
+          engine: 7800,
+          brake: 115,
+          drag: 0.42,
+          rollRes: 16,
+          maxSteer: 0.52,
+          latGrip: 22
+        };
 
-        // 添加视觉畸变效果
-        function createDistortionEffect() {
-            const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-            const data = imageData.data;
-            const length = data.length;
-            const time = Date.now() * 0.001;
+        this.chassis = new CANNON.Body({ mass: this.cfg.mass, material: carMat });
+        this.chassis.collisionFilterGroup = 2;
+        this.chassis.collisionFilterMask = 1;
+        this.chassis.angularDamping = 0.35;
+        this.chassis.linearDamping = 0.03;
+        this.chassis.addShape(new CANNON.Box(new CANNON.Vec3(0.95, 0.28, 1.85)), new CANNON.Vec3(0, 0.38, 0));
+        this.chassis.addShape(new CANNON.Box(new CANNON.Vec3(0.78, 0.22, 0.95)), new CANNON.Vec3(0, 0.78, -0.15));
+        this.chassis.addShape(new CANNON.Box(new CANNON.Vec3(0.86, 0.17, 0.48)), new CANNON.Vec3(0, 0.27, 1.92));
+        const wheelCol = new CANNON.Sphere(0.18);
+        [[-0.78,0.16,1.28],[0.78,0.16,1.28],[-0.78,0.16,-1.28],[0.78,0.16,-1.28]].forEach(o => this.chassis.addShape(wheelCol, new CANNON.Vec3(...o)));
+        world.addBody(this.chassis);
 
-            for (let i = 0; i < length; i += 4) {
-                const x = (i / 4) % canvas.width;
-                const y = Math.floor((i / 4) / canvas.width);
-                const distortion = Math.sin(x * 0.1 + time) * 2;
-                
-                const sourceIndex = (Math.floor(y + distortion) * canvas.width + x) * 4;
-                if (sourceIndex >= 0 && sourceIndex < length - 4) {
-                    data[i] = data[sourceIndex];
-                    data[i + 1] = data[sourceIndex + 1];
-                    data[i + 2] = data[sourceIndex + 2];
-                }
-            }
-            ctx.putImageData(imageData, 0, 0);
-        }
-
-        // 创建电子网格效果
-        function createCyberGrid() {
-            ctx.save();
-            ctx.strokeStyle = 'rgba(0, 255, 255, 0.3)';
-            ctx.lineWidth = 1;
-            ctx.shadowColor = '#0ff';
-            ctx.shadowBlur = 10;
-            
-            const gridSize = 20;
-            const time = Date.now() * 0.001;
-            
-            for (let x = 0; x < canvas.width; x += gridSize) {
-                const offset = Math.sin(x * 0.05 + time) * 5;
-                ctx.beginPath();
-                ctx.moveTo(x, 0);
-                ctx.lineTo(x + offset, canvas.height);
-                ctx.stroke();
-            }
-            
-            for (let y = 0; y < canvas.height; y += gridSize) {
-                const offset = Math.cos(y * 0.05 + time) * 5;
-                ctx.beginPath();
-                ctx.moveTo(0, y);
-                ctx.lineTo(canvas.width + offset, y);
-                ctx.stroke();
-            }
-            
-            ctx.restore();
-        }
-
-        // 升级特效创建函数
-        function createExplosionEffect(x, y, color) {
-            // 爆炸粒子
-            for (let i = 0; i < 20; i++) {
-                particles.push(new Particle(x, y, color, 'explosion'));
-            }
-            
-            // 像素碎片
-            for (let i = 0; i < 8; i++) {
-                particles.push(new Particle(x, y, color, 'pixel'));
-            }
-            
-            // 火花效果
-            for (let i = 0; i < 12; i++) {
-                particles.push(new Particle(x, y, '#ffffff', 'spark'));
-            }
-            
-            // 冲击波
-            particles.push(new Particle(x, y, color, 'shockwave'));
-            
-            // 上升光束
-            for (let i = 0; i < 5; i++) {
-                particles.push(new Particle(x, y, color, 'trail'));
-            }
-            
-            shakeIntensity = 15;
-        }
-
-        // 修改消行动画
-        async function animateLine(y) {
-            const originalLine = [...board[y]];
-            
-            // 创建强烈的闪光效果
-            ctx.save();
-            ctx.fillStyle = '#fff';
-            ctx.globalAlpha = 1;
-            ctx.fillRect(0, y * BLOCK_SIZE, canvas.width, BLOCK_SIZE);
-            ctx.restore();
-            
-            // 创建能量波动效果
-            const centerX = canvas.width / 2;
-            const centerY = y * BLOCK_SIZE + BLOCK_SIZE / 2;
-            
-            // 创建扩散波
-            for (let i = 0; i < 3; i++) {
-                particles.push(new Particle(centerX, centerY, '#ffffff', 'shockwave'));
-            }
-            
-            // 创建电弧效果
-            for (let x = 0; x < COLS; x++) {
-                if (originalLine[x]) {
-                    const worldX = x * BLOCK_SIZE + BLOCK_SIZE / 2;
-                    const worldY = y * BLOCK_SIZE + BLOCK_SIZE / 2;
-                    
-                    // 创建能量爆发
-                    for (let i = 0; i < 8; i++) {
-                        const angle = (Math.PI * 2 * i) / 8;
-                        particles.push(new Particle(
-                            worldX + Math.cos(angle) * BLOCK_SIZE,
-                            worldY + Math.sin(angle) * BLOCK_SIZE,
-                            '#ffffff',
-                            'energyBeam'
-                        ));
-                    }
-                }
-            }
-            
-            // 等待特效完成
-            await new Promise(resolve => setTimeout(resolve, 50));
-        }
-
-        // 优化消行检查函数
-        async function checkLines() {
-            let linesCleared = 0;
-            let linesToAnimate = [];
-
-            // 从下往上检查，收集所有需要消除的行
-            for (let y = ROWS - 1; y >= 0; y--) {
-                if (board[y].every(cell => cell !== 0)) {
-                    linesToAnimate.push(y);
-                    linesCleared++;
-                }
-            }
-
-            if (linesToAnimate.length > 0) {
-                // 创建连锁反应特效
-                const centerX = canvas.width / 2;
-                const centerY = canvas.height / 2;
-                
-                // 创建电弧效果
-                for (let i = 0; i < linesCleared * 10; i++) {
-                    particles.push(new Particle(centerX, centerY, '#00ffff', 'chain'));
-                }
-                
-                // 创建脉冲波
-                for (let i = 0; i < linesCleared; i++) {
-                    const y = linesToAnimate[i] * BLOCK_SIZE + BLOCK_SIZE / 2;
-                    particles.push(new Particle(centerX, y, '#ffffff', 'shockwave'));
-                }
-                
-                // 增加屏幕震动
-                shakeIntensity = Math.min(linesCleared * 15, 40);
-                
-                // 创建全屏闪光
-                ctx.fillStyle = `rgba(0, 255, 255, ${linesCleared * 0.15})`;
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
-                
-                // 同时处理所有行的消除动画
-                await Promise.all(linesToAnimate.map(y => animateLine(y)));
-
-                // 一次性移除所有行并添加新行
-                board = board.filter((row, index) => !linesToAnimate.includes(index));
-                while (board.length < ROWS) {
-                    board.unshift(Array(COLS).fill(0));
-                }
-
-                // 计算分数
-                score += [40, 100, 300, 1200][linesCleared - 1];
-                updateScore(score);
-
-                // 根据消除行数添加额外特效
-                if (linesCleared >= 2) {
-                    // 创建中心扩散的冲击波
-                    const centerX = canvas.width / 2;
-                    const centerY = canvas.height / 2;
-                    for (let i = 0; i < linesCleared; i++) {
-                        particles.push(new Particle(centerX, centerY, '#ffffff', 'shockwave'));
-                    }
-                }
-            }
-        }
-
-        function mergePiece() {
-            for (let y = 0; y < currentPiece.shape.length; y++) {
-                for (let x = 0; x < currentPiece.shape[y].length; x++) {
-                    if (currentPiece.shape[y][x]) {
-                        const boardY = currentPiece.y + y;
-                        if (boardY < 0) {
-                            gameOver();
-                            return;
-                        }
-                        board[boardY][currentPiece.x + x] = currentPiece.color;
-                        
-                        // 添加合并效果的粒子
-                        createParticles(
-                            (currentPiece.x + x) * BLOCK_SIZE + BLOCK_SIZE / 2,
-                            (currentPiece.y + y) * BLOCK_SIZE + BLOCK_SIZE / 2,
-                            currentPiece.color,
-                            10
-                        );
-                    }
-                }
-            }
-            checkLines();
-        }
-
-        function gameOver() {
-            if (animationId) {
-                cancelAnimationFrame(animationId);
-                animationId = null;
-            }
-            
-            // 创建游戏结束特效
-            for (let y = 0; y < ROWS; y++) {
-                for (let x = 0; x < COLS; x++) {
-                    if (board[y][x]) {
-                        createParticles(
-                            x * BLOCK_SIZE + BLOCK_SIZE / 2,
-                            y * BLOCK_SIZE + BLOCK_SIZE / 2,
-                            board[y][x],
-                            5
-                        );
-                    }
-                }
-            }
-
-            setTimeout(() => {
-                alert('游戏结束！得分：' + score);
-                board = Array(ROWS).fill().map(() => Array(COLS).fill(0));
-                score = 0;
-                updateScore(score);
-                particles = [];
-                startGame();
-            }, 1000);
-        }
-
-        function dropPiece() {
-            if (!currentPiece.move(0, 1)) {
-                const dropHeight = currentPiece.y - currentPiece.previousPositions[0]?.y || 1;
-                
-                // 根据下落高度调整震动强度
-                shakeIntensity = Math.min(dropHeight * 2, 10);
-                
-                // 创建落地特效
-                for (let y = 0; y < currentPiece.shape.length; y++) {
-                    for (let x = 0; x < currentPiece.shape[y].length; x++) {
-                        if (currentPiece.shape[y][x]) {
-                            const worldX = (currentPiece.x + x) * BLOCK_SIZE + BLOCK_SIZE / 2;
-                            const worldY = (currentPiece.y + y) * BLOCK_SIZE + BLOCK_SIZE;
-                            
-                            // 创建冲击波
-                            particles.push(new Particle(worldX, worldY, '#ffffff', 'shockwave'));
-                            
-                            // 创建火花
-                            for (let i = 0; i < 3; i++) {
-                                particles.push(new Particle(worldX, worldY, currentPiece.color, 'spark'));
-                            }
-                            
-                            // 创建尘埃效果
-                            for (let i = 0; i < 5; i++) {
-                                particles.push(new Particle(worldX, worldY, '#888888', 'dust'));
-                            }
-                        }
-                    }
-                }
-                
-                mergePiece();
-                currentPiece = new Piece();
-            }
-        }
-
-        function hardDrop() {
-            let dropDistance = 0;
-            const startY = currentPiece.y;
-            const shape = currentPiece.shape;
-            const positions = [];
-            
-            // 记录下落路径
-            while (!currentPiece.collision(0, dropDistance + 1)) {
-                dropDistance++;
-                positions.push(currentPiece.y + dropDistance);
-            }
-            
-            // 创建下落轨迹
-            const trailCount = Math.min(dropDistance, 10); // 限制轨迹数量
-            for (let i = 0; i < trailCount; i++) {
-                const y = startY + Math.floor((dropDistance * i) / trailCount);
-                for (let sy = 0; sy < shape.length; sy++) {
-                    for (let sx = 0; sx < shape[sy].length; sx++) {
-                        if (shape[sy][sx]) {
-                            const worldX = (currentPiece.x + sx) * BLOCK_SIZE + BLOCK_SIZE / 2;
-                            const worldY = (y + sy) * BLOCK_SIZE + BLOCK_SIZE / 2;
-                            
-                            // 创建更密集的轨迹粒子
-                            for (let j = 0; j < 3; j++) {
-                                particles.push(new Particle(worldX, worldY, currentPiece.color, 'trail'));
-                            }
-                        }
-                    }
-                }
-            }
-            
-            // 移动到最终位置
-            currentPiece.y += dropDistance;
-            
-            // 强力震动
-            shakeIntensity = Math.min(dropDistance * 4, 40);
-            
-            // 创建落地特效
-            const finalY = currentPiece.y;
-            const finalX = currentPiece.x;
-            const centerX = (finalX + shape[0].length/2) * BLOCK_SIZE;
-            const centerY = (finalY + shape.length/2) * BLOCK_SIZE;
-            
-            // 创建多层冲击波
-            for (let i = 0; i < 5; i++) {
-                setTimeout(() => {
-                    particles.push(new Particle(centerX, centerY, '#ffffff', 'shockwave'));
-                }, i * 50);
-            }
-            
-            // 创建更密集的火花和爆炸效果
-            for (let y = 0; y < shape.length; y++) {
-                for (let x = 0; x < shape[y].length; x++) {
-                    if (shape[y][x]) {
-                        const worldX = (finalX + x) * BLOCK_SIZE + BLOCK_SIZE / 2;
-                        const worldY = (finalY + y) * BLOCK_SIZE + BLOCK_SIZE;
-                        
-                        // 增加火花数量和持续时间
-                        for (let i = 0; i < 8; i++) {
-                            setTimeout(() => {
-                                particles.push(new Particle(worldX, worldY, '#ffffff', 'spark'));
-                            }, i * 30);
-                        }
-                        
-                        // 增加爆炸粒子
-                        for (let i = 0; i < 5; i++) {
-                            particles.push(new Particle(worldX, worldY, currentPiece.color, 'explosion'));
-                        }
-                    }
-                }
-            }
-            
-            // 创建更大的地面裂痕效果
-            createGroundCrackEffect(centerX, centerY);
-            
-            // 添加屏幕扭曲效果
-            createDistortionEffect();
-            
-            mergePiece();
-            currentPiece = new Piece();
-        }
-
-        // 添加地面裂痕效果
-        function createGroundCrackEffect(x, y) {
-            const crackLength = BLOCK_SIZE * 3;
-            const segments = 5;
-            
-            for (let i = 0; i < segments; i++) {
-                const angle = (Math.random() - 0.5) * Math.PI / 2;
-                const length = crackLength * (1 - i / segments);
-                
-                ctx.beginPath();
-                ctx.moveTo(x, y);
-                ctx.lineTo(
-                    x + Math.cos(angle) * length,
-                    y + Math.abs(Math.sin(angle)) * length
-                );
-                ctx.strokeStyle = `rgba(255, 255, 255, ${0.8 - i / segments})`;
-                ctx.lineWidth = 2;
-                ctx.stroke();
-            }
-        }
-
-        document.addEventListener('keydown', event => {
-            if (isPaused && event.keyCode !== 80) return; // 如果暂停，只响应P键
-
-            switch (event.keyCode) {
-                case 37: // 左箭头
-                    currentPiece.move(-1, 0);
-                    break;
-                case 39: // 右箭头
-                    currentPiece.move(1, 0);
-                    break;
-                case 40: // 下箭头
-                    dropPiece();
-                    break;
-                case 38: // 上箭头
-                    currentPiece.rotate();
-                    break;
-                case 32: // 空格
-                    hardDrop();
-                    break;
-                case 80: // P键 - 暂停/继续
-                    togglePause();
-                    break;
-            }
-            draw();
+        this.vehicle = new CANNON.RaycastVehicle({
+          chassisBody: this.chassis,
+          indexRightAxis: 0,
+          indexUpAxis: 1,
+          indexForwardAxis: 2
         });
 
-        function togglePause() {
-            isPaused = !isPaused;
-            if (isPaused) {
-                // 显示暂停文字
-                ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
-                ctx.fillStyle = '#fff';
-                ctx.font = '30px Arial';
-                ctx.textAlign = 'center';
-                ctx.fillText('已暂停', canvas.width / 2, canvas.height / 2);
-                ctx.font = '16px Arial';
-                ctx.fillText('按 P 继续', canvas.width / 2, canvas.height / 2 + 40);
-            }
+        const wheelOpt = {
+          radius: 0.33,
+          directionLocal: new CANNON.Vec3(0, -1, 0),
+          suspensionStiffness: 40,
+          suspensionRestLength: 0.36,
+          frictionSlip: 4.0,
+          dampingRelaxation: 2.4,
+          dampingCompression: 4.4,
+          maxSuspensionForce: 100000,
+          rollInfluence: 0.015,
+          axleLocal: new CANNON.Vec3(-1, 0, 0),
+          maxSuspensionTravel: 0.25,
+          customSlidingRotationalSpeed: -22,
+          useCustomSlidingRotationalSpeed: true
+        };
+
+        const hf = this.cfg.trackF * 0.5, hr = this.cfg.trackR * 0.5, wb = this.cfg.wheelBase * 0.5;
+        this.vehicle.addWheel({ ...wheelOpt, chassisConnectionPointLocal: new CANNON.Vec3(-hf, this.cfg.cgHeight, wb) });
+        this.vehicle.addWheel({ ...wheelOpt, chassisConnectionPointLocal: new CANNON.Vec3(hf, this.cfg.cgHeight, wb) });
+        this.vehicle.addWheel({ ...wheelOpt, chassisConnectionPointLocal: new CANNON.Vec3(-hr, this.cfg.cgHeight, -wb) });
+        this.vehicle.addWheel({ ...wheelOpt, chassisConnectionPointLocal: new CANNON.Vec3(hr, this.cfg.cgHeight, -wb) });
+        this.vehicle.addToWorld(world);
+
+        this.wheelBodies = [];
+        this.vehicle.wheelInfos.forEach(() => {
+          const wb = new CANNON.Body({ mass: 1, type: CANNON.Body.KINEMATIC });
+          wb.collisionFilterGroup = 0;
+          wb.addShape(new CANNON.Cylinder(0.33, 0.33, 0.24, 18), new CANNON.Vec3(), new CANNON.Quaternion().setFromEuler(0,0,Math.PI/2));
+          this.wheelBodies.push(wb);
+          world.addBody(wb);
+        });
+
+        this.group = new THREE.Group();
+        const paint = new THREE.MeshStandardMaterial({ color, roughness: 0.2, metalness: 0.78, emissive: new THREE.Color(color).multiplyScalar(0.06) });
+        const trim = new THREE.MeshStandardMaterial({ color: 0x11141d, roughness: 0.5, metalness: 0.18 });
+        const main = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.58, 3.95), paint);
+        main.position.y = 0.66; main.castShadow = true;
+        const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.58, 1.8), trim);
+        cabin.position.set(0, 1.04, -0.18); cabin.castShadow = true;
+        this.group.add(main, cabin);
+
+        this.wheelMeshes = [];
+        const wheelGeom = new THREE.CylinderGeometry(0.33, 0.33, 0.24, 20);
+        wheelGeom.rotateZ(Math.PI / 2);
+        for (let i = 0; i < 4; i++) {
+          const w = new THREE.Mesh(wheelGeom, new THREE.MeshStandardMaterial({ color: 0x0e1016, roughness: 0.88, metalness: 0.08 }));
+          w.castShadow = true;
+          scene.add(w);
+          this.wheelMeshes.push(w);
+        }
+        scene.add(this.group);
+
+        this.place(startT, lane);
+      }
+
+      place(t, lane = 0) {
+        const p = curve.getPointAt((t + 1) % 1);
+        const tan = curve.getTangentAt((t + 1) % 1).normalize();
+        const side = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), tan).normalize();
+        const s = p.clone().addScaledVector(side, lane);
+        this.chassis.position.set(s.x, s.y + 1.0, s.z);
+        this.chassis.velocity.setZero(); this.chassis.angularVelocity.setZero();
+        this.chassis.quaternion.setFromEuler(0, Math.atan2(tan.x, tan.z), 0);
+      }
+
+      control(dt, input) {
+        const targetSteer = ((input.left ? 1 : 0) - (input.right ? 1 : 0)) * this.cfg.maxSteer;
+        this.steer += (targetSteer - this.steer) * Math.min(1, dt * 4.5);
+        this.throttle += (((input.throttle ? 1 : 0)) - this.throttle) * Math.min(1, dt * 4.2);
+        this.brake += (((input.brake ? 1 : 0)) - this.brake) * Math.min(1, dt * 8.0);
+        this.handbrake += (((input.handbrake ? 1 : 0)) - this.handbrake) * Math.min(1, dt * 10.0);
+      }
+
+      aiControl(dt) {
+        const t = nearestT(this.chassis.position);
+        const look = (t + this.ai.lookAhead) % 1;
+        const target = curve.getPointAt(look);
+        const fwd = new THREE.Vector3(0,0,1).applyQuaternion(new THREE.Quaternion(this.chassis.quaternion.x, this.chassis.quaternion.y, this.chassis.quaternion.z, this.chassis.quaternion.w)).setY(0).normalize();
+        const dir = new THREE.Vector3(target.x - this.chassis.position.x, 0, target.z - this.chassis.position.z).normalize();
+        const err = Math.atan2(fwd.x * dir.z - fwd.z * dir.x, THREE.MathUtils.clamp(fwd.dot(dir), -1, 1));
+
+        const targetSteer = THREE.MathUtils.clamp(err * this.ai.steerGain, -this.cfg.maxSteer, this.cfg.maxSteer);
+        this.steer += (targetSteer - this.steer) * Math.min(1, dt * this.ai.steerRate);
+        const kmh = this.chassis.velocity.length() * 3.6;
+        const goal = this.ai.maxSpeed * (1 - Math.min(1, Math.abs(err)) * this.ai.cornerSlow);
+        this.throttle = THREE.MathUtils.clamp((goal - kmh) / 50, -0.2, 1);
+        this.brake = kmh > goal + 12 ? this.ai.brake : 0;
+        this.handbrake = Math.abs(err) > 0.68 && kmh > 90 ? 0.2 : 0;
+      }
+
+      stepPhysics() {
+        const v = this.chassis.velocity;
+        const q = new THREE.Quaternion(this.chassis.quaternion.x, this.chassis.quaternion.y, this.chassis.quaternion.z, this.chassis.quaternion.w);
+        const fwd = new THREE.Vector3(0,0,1).applyQuaternion(q).setY(0).normalize();
+        const right = new THREE.Vector3(1,0,0).applyQuaternion(q).setY(0).normalize();
+        const vel = new THREE.Vector3(v.x, v.y, v.z);
+        const vLong = vel.dot(fwd);
+        const vLat = vel.dot(right);
+
+        const steerLoss = 1 - Math.min(1, Math.abs(this.steer) / this.cfg.maxSteer) * 0.38;
+        const speedLoss = Math.min(1, Math.abs(vLong) / 65) * 0.44;
+        let grip = this.cfg.latGrip * steerLoss * (1 - speedLoss);
+        if (this.handbrake > 0.1) grip *= 0.46;
+
+        const slip = Math.atan2(vLat, Math.max(4, Math.abs(vLong)));
+        let latForce = -slip * grip * this.cfg.mass;
+        if (this.esc && Math.abs(slip) > 0.22) {
+          latForce *= 1.25;
+          this.chassis.angularVelocity.y *= 0.92;
         }
 
-        // 修改粒子系统
-        class Particle {
-            constructor(x, y, color, type = 'normal') {
-                // 转换为全局坐标
-                this.x = x + gameRect.left;
-                this.y = y + gameRect.top;
-                this.color = color;
-                this.type = type;
-                this.life = 1;
-                this.gravity = 0;
-                
-                switch(type) {
-                    case 'explosion':
-                        this.speed = Math.random() * 15 + 8;
-                        this.angle = Math.random() * Math.PI * 2;
-                        this.gravity = 0.4;
-                        this.size = Math.random() * 6 + 3;
-                        this.decay = Math.random() * 0.03 + 0.02; // 加快衰减速度
-                        this.rotationSpeed = (Math.random() - 0.5) * 0.2;
-                        break;
-                    case 'spark':
-                        this.speed = Math.random() * 15 + 8;
-                        this.angle = -Math.PI/2 + (Math.random() - 0.5);
-                        this.gravity = 0.2;
-                        this.length = Math.random() * 20 + 10;
-                        this.decay = Math.random() * 0.04 + 0.03; // 加快衰减速度
-                        break;
-                    case 'shockwave':
-                        this.radius = 0;
-                        this.maxRadius = Math.max(canvas.width, canvas.height) * 0.5; // 减小范围
-                        this.speed = Math.random() * 15 + 20; // 加快速度
-                        this.decay = 0.05; // 加快衰减
-                        break;
-                    case 'trail':
-                        this.speed = Math.random() * 2 + 1;
-                        this.angle = Math.PI/2;
-                        this.size = BLOCK_SIZE * 0.4; // 减小尺寸
-                        this.decay = 0.08; // 加快衰减
-                        this.opacity = 0.4; // 降低不透明度
-                        break;
-                    case 'chain':
-                        this.speed = Math.random() * 20 + 15;
-                        this.angle = Math.random() * Math.PI * 2;
-                        this.size = Math.random() * 4 + 2;
-                        this.decay = 0.015;
-                        this.pulseSpeed = Math.random() * 0.15 + 0.1;
-                        this.pulsePhase = Math.random() * Math.PI * 2;
-                        break;
-                    case 'energyBeam':
-                        this.speed = Math.random() * 15 + 10;
-                        this.angle = Math.random() * Math.PI * 2;
-                        this.length = Math.random() * 30 + 20;
-                        this.decay = 0.1;
-                        this.thickness = Math.random() * 2 + 1;
-                        break;
-                    case 'glow':
-                        this.size = Math.random() * BLOCK_SIZE + BLOCK_SIZE * 0.5;
-                        this.decay = 0.02;
-                        this.pulseSpeed = Math.random() * 0.1 + 0.05;
-                        break;
-                    case 'dust':
-                        this.speed = Math.random() * 2 + 1;
-                        this.angle = -Math.PI/2 + (Math.random() - 0.5);
-                        this.size = Math.random() * 3 + 1;
-                        this.decay = 0.05;
-                        this.gravity = 0.1;
-                        break;
-                }
-            }
-
-            update() {
-                if (this.type === 'shockwave') {
-                    this.radius += this.speed;
-                    this.life -= this.decay;
-                    return;
-                }
-
-                if (this.type === 'glow') {
-                    this.life -= this.decay;
-                    return;
-                }
-
-                if (this.type === 'energyBeam') {
-                    this.x += this.speed;
-                    if (this.x > canvas.width) this.x = -this.length;
-                    this.life -= this.decay;
-                    return;
-                }
-
-                this.speedY = Math.sin(this.angle) * this.speed;
-                this.speedX = Math.cos(this.angle) * this.speed;
-                this.speedY += this.gravity;
-                
-                this.x += this.speedX;
-                this.y += this.speedY;
-                this.life -= this.decay;
-                
-                if (this.type === 'explosion') {
-                    this.speed *= 0.95;
-                    this.angle += this.rotationSpeed;
-                }
-            }
-
-            draw() {
-                particleCtx.save();
-                particleCtx.globalAlpha = this.life;
-                particleCtx.globalCompositeOperation = 'screen';
-
-                switch(this.type) {
-                    case 'shockwave':
-                        const gradient = particleCtx.createRadialGradient(
-                            this.x, this.y, 0,
-                            this.x, this.y, this.radius
-                        );
-                        gradient.addColorStop(0, 'rgba(255, 255, 255, 0.5)');
-                        gradient.addColorStop(0.3, this.color + '88');
-                        gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
-                        particleCtx.fillStyle = gradient;
-                        particleCtx.beginPath();
-                        particleCtx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
-                        particleCtx.fill();
-                        break;
-
-                    case 'explosion':
-                        particleCtx.fillStyle = this.color;
-                        particleCtx.shadowColor = this.color;
-                        particleCtx.shadowBlur = 15;
-                        particleCtx.beginPath();
-                        particleCtx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
-                        particleCtx.fill();
-                        
-                        // 添加光晕
-                        particleCtx.globalAlpha = this.life * 0.5;
-                        particleCtx.beginPath();
-                        particleCtx.arc(this.x, this.y, this.size * 2, 0, Math.PI * 2);
-                        particleCtx.fill();
-                        break;
-
-                    case 'spark':
-                        particleCtx.strokeStyle = this.color;
-                        particleCtx.lineWidth = 3;
-                        particleCtx.shadowColor = this.color;
-                        particleCtx.shadowBlur = 15;
-                        particleCtx.beginPath();
-                        particleCtx.moveTo(this.x, this.y);
-                        particleCtx.lineTo(
-                            this.x + Math.cos(this.angle) * this.length,
-                            this.y + Math.sin(this.angle) * this.length
-                        );
-                        particleCtx.stroke();
-                        break;
-
-                    case 'trail':
-                        const trailGradient = particleCtx.createLinearGradient(
-                            this.x, this.y - this.size/2,
-                            this.x, this.y + this.size/2
-                        );
-                        trailGradient.addColorStop(0, `${this.color}00`);
-                        trailGradient.addColorStop(0.5, `${this.color}${Math.floor(this.opacity * 255).toString(16).padStart(2, '0')}`);
-                        trailGradient.addColorStop(1, `${this.color}00`);
-                        particleCtx.fillStyle = trailGradient;
-                        particleCtx.shadowColor = this.color;
-                        particleCtx.shadowBlur = 10;
-                        particleCtx.fillRect(
-                            this.x - this.size/2,
-                            this.y - this.size/2,
-                            this.size,
-                            this.size
-                        );
-                        break;
-
-                    case 'chain':
-                        const pulseSize = this.size * (1 + Math.sin(Date.now() * this.pulseSpeed + this.pulsePhase) * 0.3);
-                        particleCtx.fillStyle = this.color;
-                        particleCtx.shadowColor = this.color;
-                        particleCtx.shadowBlur = pulseSize * 3;
-                        particleCtx.beginPath();
-                        particleCtx.arc(this.x, this.y, pulseSize, 0, Math.PI * 2);
-                        particleCtx.fill();
-                        break;
-
-                    case 'energyBeam':
-                        particleCtx.strokeStyle = this.color;
-                        particleCtx.lineWidth = this.thickness;
-                        particleCtx.shadowColor = this.color;
-                        particleCtx.shadowBlur = 10;
-                        particleCtx.beginPath();
-                        particleCtx.moveTo(this.x, this.y);
-                        particleCtx.lineTo(
-                            this.x + Math.cos(this.angle) * this.length,
-                            this.y + Math.sin(this.angle) * this.length
-                        );
-                        particleCtx.stroke();
-                        break;
-
-                    case 'glow':
-                        const glowGradient = particleCtx.createRadialGradient(
-                            this.x, this.y, 0,
-                            this.x, this.y, this.size
-                        );
-                        glowGradient.addColorStop(0, `${this.color}44`);
-                        glowGradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
-                        particleCtx.fillStyle = glowGradient;
-                        particleCtx.beginPath();
-                        particleCtx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
-                        particleCtx.fill();
-                        break;
-
-                    case 'dust':
-                        particleCtx.fillStyle = this.color;
-                        particleCtx.beginPath();
-                        particleCtx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
-                        particleCtx.fill();
-                        break;
-                }
-
-                particleCtx.restore();
-            }
+        let driveCmd = this.throttle;
+        let brakeCmd = this.brake;
+        const reverseAssist = this.brake > 0.08 && this.throttle < 0.08 && Math.abs(vLong) < 25;
+        if (reverseAssist) {
+          driveCmd = -this.brake;
+          brakeCmd = 0;
         }
 
-        let particles = [];
+        let engine = driveCmd * this.cfg.engine;
+        if (this.tcs && driveCmd > 0.3 && Math.abs(vLat) > 7) engine *= 0.7;
+        const drag = this.cfg.drag * vLong * Math.abs(vLong);
+        const rolling = this.cfg.rollRes * vLong;
 
-        function createParticles(x, y, color, count) {
-            for (let i = 0; i < count; i++) {
-                particles.push(new Particle(x, y, color));
-            }
+        const rearEngine = engine - drag - rolling;
+        this.vehicle.applyEngineForce(-rearEngine, 2);
+        this.vehicle.applyEngineForce(-rearEngine, 3);
+
+        const frontBrake = brakeCmd * this.cfg.brake * 1.1 + this.handbrake * 6;
+        const rearBrake = brakeCmd * this.cfg.brake * 0.65 + this.handbrake * this.cfg.brake * 1.2;
+        this.vehicle.setBrake(frontBrake, 0);
+        this.vehicle.setBrake(frontBrake, 1);
+        this.vehicle.setBrake(rearBrake, 2);
+        this.vehicle.setBrake(rearBrake, 3);
+
+        this.vehicle.setSteeringValue(this.steer, 0);
+        this.vehicle.setSteeringValue(this.steer, 1);
+
+        this.chassis.applyForce(new CANNON.Vec3(right.x * latForce, 0, right.z * latForce), this.chassis.position);
+        this.chassis.applyForce(new CANNON.Vec3(0, -Math.min(5000, Math.abs(vLong) * 45), 0), this.chassis.position);
+
+        this.chassis.angularVelocity.y = THREE.MathUtils.clamp(this.chassis.angularVelocity.y, -2.6, 2.6);
+      }
+
+      updateVisual() {
+        this.group.position.copy(this.chassis.position);
+        this.group.quaternion.copy(this.chassis.quaternion);
+
+        this.vehicle.wheelInfos.forEach((w, i) => {
+          this.vehicle.updateWheelTransform(i);
+          const tr = w.worldTransform;
+          this.wheelBodies[i].position.copy(tr.position);
+          this.wheelBodies[i].quaternion.copy(tr.quaternion);
+
+          this.wheelMeshes[i].position.set(tr.position.x, tr.position.y, tr.position.z);
+          this.wheelMeshes[i].quaternion.set(tr.quaternion.x, tr.quaternion.y, tr.quaternion.z, tr.quaternion.w);
+        });
+      }
+    }
+
+    const player = new Car({ color: 0x43d8ff, startT: 0.01, lane: 0 });
+    const aiCars = [
+      new Car({ color: 0xff648a, startT: 0.006, lane: -2.0, ai: { maxSpeed: 152, lookAhead: 0.022, steerGain: 1.9, steerRate: 2.0, cornerSlow: 0.44, brake: 0.58 } }),
+      new Car({ color: 0xffc257, startT: 0.002, lane: 2.0, ai: { maxSpeed: 164, lookAhead: 0.026, steerGain: 1.7, steerRate: 1.9, cornerSlow: 0.34, brake: 0.52 } }),
+      new Car({ color: 0x77ff93, startT: 0.998, lane: 0, ai: { maxSpeed: 176, lookAhead: 0.030, steerGain: 1.55, steerRate: 1.8, cornerSlow: 0.28, brake: 0.45 } })
+    ];
+    const cars = [player, ...aiCars];
+
+    const input = { throttle:false, brake:false, left:false, right:false, handbrake:false };
+    let paused = false;
+    let raceTime = 0;
+
+    function setPaused(v) { paused = v; el.menu.style.display = paused ? 'grid' : 'none'; }
+    el.resume.onclick = () => setPaused(false);
+    el.restart.onclick = () => { resetRace(); setPaused(false); };
+
+    function k(e, code, key) {
+      return e.code === code || e.key === key || e.key === key.toUpperCase();
+    }
+    function keyToggle(e, down) {
+      if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space"].includes(e.code)) e.preventDefault();
+      if (k(e, 'KeyW', 'w') || e.code === 'ArrowUp') input.throttle = down;
+      if (k(e, 'KeyS', 's') || e.code === 'ArrowDown') input.brake = down;
+      if (k(e, 'KeyA', 'a') || e.code === 'ArrowLeft') input.left = down;
+      if (k(e, 'KeyD', 'd') || e.code === 'ArrowRight') input.right = down;
+      if (e.code === 'Space' || e.key === ' ') input.handbrake = down;
+      if (down && k(e, 'KeyP', 'p')) setPaused(!paused);
+      if (down && k(e, 'KeyR', 'r')) resetRace();
+      if (down && k(e, 'KeyT', 't')) player.tcs = !player.tcs;
+      if (down && k(e, 'KeyY', 'y')) player.esc = !player.esc;
+      if (down && k(e, 'KeyQ', 'q')) {
+        const modes = ['low','medium','high'];
+        const next = modes[(modes.indexOf(el.quality.value) + 1) % 3];
+        el.quality.value = next;
+        applyQuality(next);
+      }
+    }
+
+    addEventListener('keydown', e => { if (!e.repeat) keyToggle(e, true); });
+    addEventListener('keyup', e => keyToggle(e, false));
+
+    function pollPad() {
+      const gp = navigator.getGamepads?.()[0];
+      if (!gp) return { throttle:false, brake:false, left:false, right:false, handbrake:false };
+      const a = gp.axes[0] || 0;
+      return {
+        throttle: (gp.buttons[7]?.value ?? 0) > 0.08,
+        brake: (gp.buttons[6]?.value ?? 0) > 0.08,
+        left: a < -0.09,
+        right: a > 0.09,
+        handbrake: gp.buttons[0]?.pressed ?? false
+      };
+    }
+
+    const chase = { pos: new THREE.Vector3(0,5,-11), vel: new THREE.Vector3() };
+    function updateCamera(dt) {
+      const p = player.group.position;
+      const fwd = new THREE.Vector3(0,0,1).applyQuaternion(player.group.quaternion).setY(0).normalize();
+      const spd = player.chassis.velocity.length();
+      const dist = 11 + spd * 0.085;
+      const height = 4.8 + spd * 0.03;
+      const target = p.clone().addScaledVector(fwd, -dist).add(new THREE.Vector3(0, height, 0));
+      const look = p.clone().addScaledVector(fwd, 9).add(new THREE.Vector3(0, 1.6, 0));
+      const acc = target.clone().sub(chase.pos).multiplyScalar(36).sub(chase.vel.clone().multiplyScalar(9));
+      chase.vel.addScaledVector(acc, dt);
+      chase.pos.addScaledVector(chase.vel, dt);
+      camera.position.copy(chase.pos);
+      camera.lookAt(look);
+    }
+
+    const smoke = {
+      particles: [], max: 110, geo: new THREE.BufferGeometry(),
+      points: new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color:0xc8d8ea, size:0.55, transparent:true, opacity:0.42, depthWrite:false })),
+      emit(pos, amount) {
+        for (let i=0;i<amount && this.particles.length < this.max;i++) this.particles.push({
+          p:new THREE.Vector3(pos.x + (Math.random()-0.5)*0.7, pos.y+0.1, pos.z + (Math.random()-0.5)*0.7),
+          v:new THREE.Vector3((Math.random()-0.5)*1.2, Math.random()*0.35, (Math.random()-0.5)*1.2),
+          life:0.6 + Math.random()*0.8
+        });
+      },
+      update(dt) {
+        this.particles = this.particles.filter(s => (s.life -= dt) > 0);
+        const arr = [];
+        this.particles.forEach(s => { s.p.addScaledVector(s.v, dt); arr.push(s.p.x,s.p.y,s.p.z); });
+        this.points.geometry.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+      }
+    };
+    scene.add(smoke.points);
+
+    const skid = {
+      data: [], max: 700,
+      mesh: new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color:0x191a1d, transparent:true, opacity:0.55 })),
+      push(pos, right) {
+        const y = pos.y + 0.03, half = 0.82;
+        this.data.push(new THREE.Vector3(pos.x, y, pos.z).addScaledVector(right, half));
+        this.data.push(new THREE.Vector3(pos.x, y, pos.z).addScaledVector(right, -half));
+        if (this.data.length > this.max) this.data.splice(0, this.data.length - this.max);
+      },
+      update() {
+        const arr=[];
+        for (let i=0;i<this.data.length-3;i+=2) {
+          arr.push(this.data[i].x,this.data[i].y,this.data[i].z,this.data[i+2].x,this.data[i+2].y,this.data[i+2].z);
+          arr.push(this.data[i+1].x,this.data[i+1].y,this.data[i+1].z,this.data[i+3].x,this.data[i+3].y,this.data[i+3].z);
         }
+        this.mesh.geometry.setAttribute('position', new THREE.Float32BufferAttribute(arr,3));
+      }
+    };
+    scene.add(skid.mesh);
 
-        function updateParticles() {
-            particleCtx.clearRect(0, 0, particleCanvas.width, particleCanvas.height);
-            for (let i = particles.length - 1; i >= 0; i--) {
-                particles[i].update();
-                particles[i].draw();
-                if (particles[i].life <= 0) {
-                    particles.splice(i, 1);
-                }
-            }
+    const speedLines = {
+      count: 90, mesh: null,
+      build() {
+        this.mesh && scene.remove(this.mesh);
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(new Array(this.count * 6).fill(0),3));
+        this.mesh = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color:0x9bd3ff, transparent:true, opacity:0.26 }));
+        scene.add(this.mesh);
+      },
+      update(speed) {
+        if (!this.mesh) return;
+        this.mesh.visible = speed > 95;
+        const a = this.mesh.geometry.attributes.position.array;
+        for (let i=0;i<this.count;i++) {
+          const o = i*6;
+          const p0 = new THREE.Vector3((Math.random()-0.5)*18, (Math.random()-0.5)*7 + 2, -Math.random()*20 - 2).applyQuaternion(camera.quaternion).add(camera.position);
+          const p1 = p0.clone().add(new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion).multiplyScalar(1.7 + speed*0.02));
+          a[o]=p0.x; a[o+1]=p0.y; a[o+2]=p0.z; a[o+3]=p1.x; a[o+4]=p1.y; a[o+5]=p1.z;
         }
+        this.mesh.geometry.attributes.position.needsUpdate = true;
+      }
+    };
+    speedLines.build();
 
-        // 修改游戏循环以确保方块持续下落
-        function update(currentTime) {
-            if (!lastDropTime) lastDropTime = currentTime;
-            
-            if (!isPaused) {
-                if (currentTime - lastDropTime > dropInterval) {
-                    dropPiece();
-                    lastDropTime = currentTime;
-                }
-                
-                // 应用震动效果
-                ctx.save();
-                applyShake();
-                ctx.translate(shakeOffsetX, shakeOffsetY);
-                
-                draw();
-                
-                // 在某些情况下添加背景特效
-                if (shakeIntensity > 0) {
-                    createCyberGrid();
-                    createDistortionEffect();
-                }
-                
-                ctx.restore();
-            }
-            
-            updateParticles();
-            animationId = requestAnimationFrame(update);
+    function applyQuality(mode) {
+      renderer.setPixelRatio(mode === 'high' ? Math.min(2, devicePixelRatio) : mode === 'medium' ? Math.min(1.5, devicePixelRatio) : 1);
+      const shadow = mode !== 'low';
+      renderer.shadowMap.enabled = shadow;
+      sun.castShadow = shadow;
+      smoke.max = mode === 'high' ? 180 : mode === 'medium' ? 110 : 70;
+      speedLines.count = mode === 'high' ? 140 : mode === 'medium' ? 90 : 56;
+      speedLines.build();
+    }
+    el.quality.onchange = () => applyQuality(el.quality.value);
+    applyQuality('medium');
+
+    function updateCheckpoint(car) {
+      const cp = checkpoints[car.nextCP];
+      const p = curve.getPointAt(cp.t);
+      const d = Math.hypot(car.chassis.position.x - p.x, car.chassis.position.z - p.z);
+      if (d < cp.radius) {
+        car.nextCP = (car.nextCP + 1) % checkpoints.length;
+        if (car.nextCP === 0) {
+          const lapTime = car.totalTime - car.lapStart;
+          if (car.lap > 1) car.bestLap = Math.min(car.bestLap, lapTime);
+          car.lapStart = car.totalTime;
+          car.lap += 1;
+          if (car === player && car.lap > 3) car.finished = true;
         }
+      }
+    }
 
-        function startGame() {
-            currentPiece = new Piece();
-            lastDropTime = 0;
-            isPaused = false;
-            animationId = requestAnimationFrame(update);
-        }
+    function resetRace() {
+      player.place(0.01, 0);
+      aiCars[0].place(0.006, -2.0);
+      aiCars[1].place(0.002, 2.0);
+      aiCars[2].place(0.998, 0);
+      cars.forEach(c => {
+        c.totalTime = 0; c.lap = 1; c.nextCP = 0; c.lapStart = 0; c.bestLap = Infinity; c.finished = false;
+        c.steer = c.throttle = c.brake = c.handbrake = 0;
+      });
+      raceTime = 0;
+      skid.data.length = 0;
+      smoke.particles.length = 0;
+    }
 
-        // 升级网格效果
-        function drawGrid() {
-            // 创建动态背景
-            const time = Date.now() * 0.001;
-            
-            // 主背景渐变
-            const bgGradient = ctx.createRadialGradient(
-                canvas.width / 2, canvas.height / 2, 0,
-                canvas.width / 2, canvas.height / 2, canvas.height
-            );
-            bgGradient.addColorStop(0, '#1a1a2e');
-            bgGradient.addColorStop(0.5, '#1a1a3e');
-            bgGradient.addColorStop(1, '#16161d');
-            ctx.fillStyle = bgGradient;
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
+    function rankings() {
+      return [...cars].sort((a,b) => {
+        const ap = (a.lap - 1) * checkpoints.length + a.nextCP;
+        const bp = (b.lap - 1) * checkpoints.length + b.nextCP;
+        if (ap !== bp) return bp - ap;
+        return b.totalTime - a.totalTime;
+      });
+    }
 
-            // 添加动态光晕
-            const glowX = canvas.width/2 + Math.cos(time * 0.5) * 50;
-            const glowY = canvas.height/2 + Math.sin(time * 0.3) * 50;
-            const glow = ctx.createRadialGradient(
-                glowX, glowY, 0,
-                glowX, glowY, canvas.height * 0.7
-            );
-            glow.addColorStop(0, 'rgba(0, 255, 255, 0.1)');
-            glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-            ctx.fillStyle = glow;
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
+    let last = performance.now();
+    function loop(now) {
+      requestAnimationFrame(loop);
+      const dt = Math.min(0.033, (now - last) / 1000);
+      last = now;
+      if (paused) { renderer.render(scene, camera); return; }
 
-            // 绘制动态网格
-            ctx.strokeStyle = 'rgba(0, 255, 255, 0.1)';
-            ctx.lineWidth = 0.5;
-            ctx.shadowColor = '#0ff';
-            ctx.shadowBlur = 5;
+      raceTime += dt;
+      const pad = pollPad();
+      const merged = {
+        throttle: input.throttle || pad.throttle,
+        brake: input.brake || pad.brake,
+        left: input.left || pad.left,
+        right: input.right || pad.right,
+        handbrake: input.handbrake || pad.handbrake
+      };
 
-            // 水平网格线
-            for (let y = 0; y <= ROWS; y++) {
-                const offset = Math.sin(y * 0.2 + time) * 3;
-                const alpha = 0.1 + Math.sin(y * 0.1 + time) * 0.05;
-                ctx.strokeStyle = `rgba(0, 255, 255, ${alpha})`;
-                
-                ctx.beginPath();
-                ctx.moveTo(0, y * BLOCK_SIZE + offset);
-                ctx.lineTo(canvas.width, y * BLOCK_SIZE - offset);
-                ctx.stroke();
-            }
+      player.control(dt, merged);
+      if (raceTime > 1.2) aiCars.forEach(c => c.aiControl(dt));
+      aiCars.forEach(c => c.control(dt, { throttle:c.throttle>0.1, brake:c.brake>0.1, left:c.steer>0.03, right:c.steer<-0.03, handbrake:c.handbrake>0.05 }));
 
-            // 垂直网格线
-            for (let x = 0; x <= COLS; x++) {
-                const offset = Math.cos(x * 0.2 + time) * 3;
-                const alpha = 0.1 + Math.cos(x * 0.1 + time) * 0.05;
-                ctx.strokeStyle = `rgba(0, 255, 255, ${alpha})`;
-                
-                ctx.beginPath();
-                ctx.moveTo(x * BLOCK_SIZE + offset, 0);
-                ctx.lineTo(x * BLOCK_SIZE - offset, canvas.height);
-                ctx.stroke();
-            }
+      cars.forEach(c => c.stepPhysics());
+      world.step(1 / 120, dt, 3);
 
-            // 添加警告效果
-            const dangerLevel = Math.max(0, Math.min(1, getMaxHeight() / (ROWS * 0.7)));
-            if (dangerLevel > 0) {
-                // 创建脉冲效果
-                const pulseIntensity = 0.2 + Math.sin(time * 5) * 0.1;
-                const warningGradient = ctx.createRadialGradient(
-                    canvas.width / 2, canvas.height / 2, 0,
-                    canvas.width / 2, canvas.height / 2, canvas.width
-                );
-                warningGradient.addColorStop(0, `rgba(255, 0, 0, 0)`);
-                warningGradient.addColorStop(0.7, `rgba(255, 0, 0, ${dangerLevel * pulseIntensity})`);
-                warningGradient.addColorStop(1, `rgba(255, 0, 0, ${dangerLevel * pulseIntensity * 2})`);
-                ctx.fillStyle = warningGradient;
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
-                
-                // 添加边缘警告光晕
-                const edgeGlow = ctx.createLinearGradient(0, 0, canvas.width, 0);
-                edgeGlow.addColorStop(0, `rgba(255, 0, 0, ${dangerLevel * pulseIntensity})`);
-                edgeGlow.addColorStop(0.1, 'rgba(255, 0, 0, 0)');
-                edgeGlow.addColorStop(0.9, 'rgba(255, 0, 0, 0)');
-                edgeGlow.addColorStop(1, `rgba(255, 0, 0, ${dangerLevel * pulseIntensity})`);
-                ctx.fillStyle = edgeGlow;
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
-            }
-        }
+      cars.forEach(c => {
+        c.totalTime += dt;
+        updateCheckpoint(c);
+        c.updateVisual();
+      });
 
-        // 获取最高方块高度
-        function getMaxHeight() {
-            for (let y = 0; y < ROWS; y++) {
-                if (board[y].some(cell => cell !== 0)) {
-                    return ROWS - y;
-                }
-            }
-            return 0;
-        }
+      const q = new THREE.Quaternion(player.chassis.quaternion.x, player.chassis.quaternion.y, player.chassis.quaternion.z, player.chassis.quaternion.w);
+      const right = new THREE.Vector3(1,0,0).applyQuaternion(q).setY(0).normalize();
+      const vel = new THREE.Vector3(player.chassis.velocity.x, player.chassis.velocity.y, player.chassis.velocity.z);
+      const lat = Math.abs(vel.dot(right));
+      if (lat > 5) {
+        smoke.emit(player.chassis.position, Math.min(8, Math.floor(lat * 0.35)));
+        skid.push(player.chassis.position, right);
+      }
+      smoke.update(dt); skid.update();
 
-        // 修改更新分数的方式
-        function updateScore(newScore) {
-            const scoreElement = document.getElementById('score');
-            const oldScore = parseInt(scoreElement.textContent);
-            if (newScore > oldScore) {
-                // 添加分数变化动画
-                scoreElement.classList.remove('score-change');
-                void scoreElement.offsetWidth;
-                scoreElement.classList.add('score-change');
-                
-                // 创建分数特效
-                const rect = scoreElement.getBoundingClientRect();
-                const centerX = rect.left + rect.width / 2;
-                const centerY = rect.top + rect.height / 2;
-                
-                // 添加分数光晕效果
-                for (let i = 0; i < 5; i++) {
-                    particles.push(new Particle(centerX, centerY, '#00ffff', 'glow'));
-                }
-                
-                // 动态数字增长效果
-                const scoreDiff = newScore - oldScore;
-                const duration = 500; // 动画持续时间（毫秒）
-                const startTime = Date.now();
-                
-                const animateScore = () => {
-                    const now = Date.now();
-                    const progress = Math.min(1, (now - startTime) / duration);
-                    const currentScore = Math.floor(oldScore + scoreDiff * progress);
-                    
-                    scoreElement.textContent = currentScore;
-                    
-                    if (progress < 1) {
-                        requestAnimationFrame(animateScore);
-                    }
-                };
-                
-                animateScore();
-                
-                // 添加上升数字效果
-                const scoreText = document.createElement('div');
-                scoreText.textContent = '+' + scoreDiff;
-                scoreText.className = 'floating-score';
-                document.body.appendChild(scoreText);
-                
-                // 设置初始位置
-                scoreText.style.left = centerX + 'px';
-                scoreText.style.top = centerY + 'px';
-                
-                setTimeout(() => {
-                    document.body.removeChild(scoreText);
-                }, 1000);
-            }
-        }
+      const kmh = Math.max(0, player.chassis.velocity.length() * 3.6);
+      updateCamera(dt);
+      speedLines.update(kmh);
 
-        // 添加CSS动画
-        const style = document.createElement('style');
-        style.textContent = `
-            @keyframes scoreChange {
-                0% { transform: scale(1); }
-                50% { transform: scale(1.2); filter: brightness(1.5); }
-                100% { transform: scale(1); }
-            }
-            
-            .score-change {
-                animation: scoreChange 0.3s ease-out;
-            }
-            
-            .floating-score {
-                position: absolute;
-                color: #00ffff;
-                font-size: 24px;
-                font-weight: bold;
-                text-shadow: 0 0 10px #00ffff;
-                pointer-events: none;
-                animation: floatUp 1s ease-out forwards;
-            }
-            
-            @keyframes floatUp {
-                0% {
-                    transform: translateY(0) scale(1);
-                    opacity: 1;
-                }
-                50% {
-                    transform: translateY(-25px) scale(1.2);
-                    opacity: 0.8;
-                }
-                100% {
-                    transform: translateY(-50px) scale(1);
-                    opacity: 0;
-                }
-            }
-            
-            .score {
-                position: relative;
-            }
-            
-            .score::after {
-                content: '';
-                position: absolute;
-                top: -10px;
-                left: -10px;
-                right: -10px;
-                bottom: -10px;
-                border-radius: 10px;
-                background: radial-gradient(circle, rgba(0,255,255,0.1) 0%, rgba(0,255,255,0) 70%);
-                animation: glowPulse 2s ease-in-out infinite;
-            }
-            
-            @keyframes glowPulse {
-                0% { transform: scale(1); opacity: 0.5; }
-                50% { transform: scale(1.1); opacity: 0.8; }
-                100% { transform: scale(1); opacity: 0.5; }
-            }
-        `;
-        document.head.appendChild(style);
+      const rk = rankings();
+      el.speed.textContent = kmh.toFixed(0);
+      el.gear.textContent = (merged.brake && !merged.throttle) ? 'R' : (kmh < 1 ? 'N' : 'D');
+      el.lap.textContent = `${Math.min(3, player.lap)} / 3`;
+      el.lapTime.textContent = fmt(player.totalTime - player.lapStart);
+      el.totalTime.textContent = fmt(player.totalTime);
+      el.bestLap.textContent = fmt(player.bestLap);
+      el.rank.textContent = `${rk.indexOf(player) + 1} / ${cars.length}`;
+      el.assist.textContent = `${player.tcs ? 'ON' : 'OFF'} / ${player.esc ? 'ON' : 'OFF'}`;
 
-        startGame();
-    </script>
+      renderer.render(scene, camera);
+    }
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+      applyQuality(el.quality.value);
+    });
+
+    loop(last);
+  </script>
 </body>
 </html>
