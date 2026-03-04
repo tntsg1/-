@@ -68,7 +68,7 @@
 
   <script type="module">
     import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js';
-        import * as CANNON from 'https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js';
+    import * as CANNON from 'https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js';
 
     const hud = {
       speed: document.getElementById('speed'), gear: document.getElementById('gear'), lap: document.getElementById('lap'),
@@ -249,7 +249,12 @@
           traction: 1.16
         };
 
-        this.body = new CANNON.Body({ mass: this.params.mass, linearDamping: 0.02, angularDamping: 0.28 });
+        this.body = new CANNON.Body({
+          mass: this.params.mass,
+          linearDamping: 0.02,
+          angularDamping: 0.32,
+          allowSleep: false
+        });
         const chassis = new CANNON.Box(new CANNON.Vec3(0.95, 0.28, 2.0));
         const cabin = new CANNON.Box(new CANNON.Vec3(0.8, 0.24, 0.9));
         const bumper = new CANNON.Box(new CANNON.Vec3(0.98, 0.18, 0.35));
@@ -260,10 +265,8 @@
         const wheelOffsets = [[-0.8, 0.18, 1.35], [0.8, 0.18, 1.35], [-0.8, 0.18, -1.35], [0.8, 0.18, -1.35]];
         wheelOffsets.forEach(o => this.body.addShape(wheelShape, new CANNON.Vec3(o[0], o[1], o[2])));
 
-        const startPos = trackCurve.getPointAt(startT);
-        this.body.position.set(startPos.x, startPos.y + 1.4, startPos.z);
-        const forward = trackCurve.getTangentAt(startT).normalize();
-        this.body.quaternion.setFromEuler(0, Math.atan2(forward.x, forward.z), 0);
+        this.spawnT = startT;
+        this.placeOnTrack(startT);
         world.addBody(this.body);
 
         this.group = new THREE.Group();
@@ -285,6 +288,17 @@
           this.group.add(wheel);
         }
         scene.add(this.group);
+      }
+
+      placeOnTrack(t, laneOffset = 0, backOffset = 0) {
+        const p = trackCurve.getPointAt(t);
+        const tangent = trackCurve.getTangentAt(t).normalize();
+        const side = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), tangent).normalize();
+        const spawn = p.clone().addScaledVector(side, laneOffset).addScaledVector(tangent, backOffset);
+        this.body.position.set(spawn.x, spawn.y + 1.55, spawn.z);
+        this.body.velocity.setZero();
+        this.body.angularVelocity.setZero();
+        this.body.quaternion.setFromEuler(0, Math.atan2(tangent.x, tangent.z), 0);
       }
 
       updateVisual(dt) {
@@ -363,8 +377,10 @@
         const fz = forward.z * (drive + dragForce + rollingForce) + right.z * lateralForce;
         this.body.applyForce(new CANNON.Vec3(fx, 0, fz), this.body.position);
 
-        const yawTorque = this.steer * THREE.MathUtils.clamp(vLong / 7, -14, 14) * 390;
+        const yawTorque = this.steer * THREE.MathUtils.clamp(vLong / 8, -12, 12) * 310;
         this.body.torque.y += yawTorque;
+
+        this.body.angularVelocity.y = THREE.MathUtils.clamp(this.body.angularVelocity.y, -2.2, 2.2);
 
         if (Math.abs(vLat) > 9 && this.isPlayer) {
           smoke.emit(this.body.position, 2 + Math.min(6, Math.abs(vLat) * 0.25));
@@ -409,18 +425,27 @@
       }
     }
 
-    const player = new Car({ color: 0x43dbff, startT: 0.02, isPlayer: true });
+    const startGridT = 0.02;
+    const player = new Car({ color: 0x43dbff, startT: startGridT, isPlayer: true });
     const aiCars = [
-      new Car({ color: 0xff5f8b, startT: 0.98, ai: { maxSpeed: 160, lookAhead: 0.022, steerGain: 2.4, steerSpeed: 2.2, brakePower: 0.6, cornerSlow: 0.42 } }),
-      new Car({ color: 0xffc457, startT: 0.96, ai: { maxSpeed: 170, lookAhead: 0.024, steerGain: 2.0, steerSpeed: 2.0, brakePower: 0.55, cornerSlow: 0.35 } }),
-      new Car({ color: 0x7dff87, startT: 0.94, ai: { maxSpeed: 182, lookAhead: 0.028, steerGain: 1.85, steerSpeed: 1.9, brakePower: 0.46, cornerSlow: 0.28 } })
+      new Car({ color: 0xff5f8b, startT: startGridT, ai: { maxSpeed: 160, lookAhead: 0.022, steerGain: 2.1, steerSpeed: 1.9, brakePower: 0.6, cornerSlow: 0.42 } }),
+      new Car({ color: 0xffc457, startT: startGridT, ai: { maxSpeed: 170, lookAhead: 0.024, steerGain: 1.95, steerSpeed: 1.8, brakePower: 0.55, cornerSlow: 0.35 } }),
+      new Car({ color: 0x7dff87, startT: startGridT, ai: { maxSpeed: 182, lookAhead: 0.028, steerGain: 1.8, steerSpeed: 1.7, brakePower: 0.46, cornerSlow: 0.28 } })
     ];
     const cars = [player, ...aiCars];
+
+    function applyStartGrid() {
+      const lanes = [-1.8, 1.8, -1.8, 1.8];
+      const back = [0, -5.2, -10.4, -15.6];
+      cars.forEach((car, i) => car.placeOnTrack(startGridT, lanes[i], back[i]));
+    }
+    applyStartGrid();
 
     const keys = { throttle: false, brake: false, left: false, right: false, handbrake: false };
     let paused = false;
 
     addEventListener('keydown', (e) => {
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
       if (e.repeat) return;
       if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.throttle = true;
       if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.brake = true;
@@ -440,6 +465,7 @@
       }
     });
     addEventListener('keyup', (e) => {
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
       if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.throttle = false;
       if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.brake = false;
       if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = false;
@@ -568,14 +594,8 @@
     skidmarks.init();
 
     function resetRace() {
-      cars.forEach((car, i) => {
-        const t = (0.02 - i * 0.02 + 1) % 1;
-        const p = trackCurve.getPointAt(t);
-        const tangent = trackCurve.getTangentAt(t);
-        car.body.position.set(p.x, p.y + 1.4, p.z);
-        car.body.velocity.setZero();
-        car.body.angularVelocity.setZero();
-        car.body.quaternion.setFromEuler(0, Math.atan2(tangent.x, tangent.z), 0);
+      applyStartGrid();
+      cars.forEach((car) => {
         car.lap = 1;
         car.nextCheckpoint = 0;
         car.totalTime = 0;
@@ -632,7 +652,7 @@
 
       const ranking = getRaceRankings();
       hud.speed.textContent = speedKmh.toFixed(0);
-      hud.gear.textContent = keys.brake && speedKmh < 5 ? 'R' : speedKmh < 1 ? 'N' : 'D';
+      hud.gear.textContent = mergedInput.brake && speedKmh < 5 ? 'R' : speedKmh < 1 ? 'N' : 'D';
       hud.lap.textContent = `${Math.min(player.lap, 3)} / 3`;
       hud.lapTime.textContent = formatTime(player.totalTime - player.lapStart);
       hud.raceTime.textContent = formatTime(player.totalTime);
