@@ -95,6 +95,8 @@
     camera.position.set(0, 8, -18);
 
     const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
+    world.solver.iterations = 12;
+    world.solver.tolerance = 0.001;
     world.broadphase = new CANNON.SAPBroadphase(world);
     world.defaultContactMaterial.friction = 0.7;
     world.defaultContactMaterial.restitution = 0.05;
@@ -136,11 +138,12 @@
     const trackWidth = 14;
     const guardHeight = 2.1;
     const route = [
-      new THREE.Vector3(0, 0, 0), new THREE.Vector3(80, 2, 20), new THREE.Vector3(120, 0, 95),
-      new THREE.Vector3(60, 6, 170), new THREE.Vector3(-30, 4, 165), new THREE.Vector3(-110, 0, 115),
-      new THREE.Vector3(-130, -2, 40), new THREE.Vector3(-80, 3, -40), new THREE.Vector3(0, 0, -70), new THREE.Vector3(70, 1, -40)
+      new THREE.Vector3(0, 0, 0), new THREE.Vector3(80, 0, 20), new THREE.Vector3(120, 0, 95),
+      new THREE.Vector3(60, 0, 170), new THREE.Vector3(-30, 0, 165), new THREE.Vector3(-110, 0, 115),
+      new THREE.Vector3(-130, 0, 40), new THREE.Vector3(-80, 0, -40), new THREE.Vector3(0, 0, -70), new THREE.Vector3(70, 0, -40)
     ];
     const trackCurve = new THREE.CatmullRomCurve3(route, true, 'centripetal');
+    let carPhysicsMaterial = null;
 
     function buildTrack() {
       const segments = 560;
@@ -179,7 +182,7 @@
         new THREE.MeshStandardMaterial({ color: 0x0c151f, roughness: 1.0, metalness: 0 })
       );
       ground.rotation.x = -Math.PI / 2;
-      ground.position.y = -0.25;
+      ground.position.y = 0;
       ground.receiveShadow = true;
       scene.add(ground);
 
@@ -215,6 +218,19 @@
       const roadBody = new CANNON.Body({ mass: 0, material: roadMaterial, shape: new CANNON.Plane() });
       roadBody.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
       world.addBody(roadBody);
+
+      const carMaterial = new CANNON.Material('car');
+      world.addContactMaterial(new CANNON.ContactMaterial(carMaterial, roadMaterial, {
+        friction: 0.95,
+        restitution: 0.0,
+        contactEquationStiffness: 1e7,
+        contactEquationRelaxation: 3
+      }));
+      world.addContactMaterial(new CANNON.ContactMaterial(carMaterial, wallMat, {
+        friction: 0.6,
+        restitution: 0.05
+      }));
+      carPhysicsMaterial = carMaterial;
     }
 
     buildTrack();
@@ -251,6 +267,7 @@
 
         this.body = new CANNON.Body({
           mass: this.params.mass,
+          material: carPhysicsMaterial,
           linearDamping: 0.02,
           angularDamping: 0.32,
           allowSleep: false
@@ -380,10 +397,18 @@
         const fz = forward.z * (drive + dragForce + rollingForce) + right.z * lateralForce;
         this.body.applyForce(new CANNON.Vec3(fx, 0, fz), this.body.position);
 
-        const yawTorque = this.steer * THREE.MathUtils.clamp(vLong / 8, -12, 12) * 310;
+        const yawTorque = this.steer * THREE.MathUtils.clamp(vLong / 9, -10, 10) * 240;
         this.body.torque.y += yawTorque;
 
         this.body.angularVelocity.y = THREE.MathUtils.clamp(this.body.angularVelocity.y, -2.2, 2.2);
+        this.body.angularVelocity.x = THREE.MathUtils.clamp(this.body.angularVelocity.x, -1.2, 1.2);
+        this.body.angularVelocity.z = THREE.MathUtils.clamp(this.body.angularVelocity.z, -1.2, 1.2);
+
+        // Anti-sink guard for flat physical road plane.
+        if (this.body.position.y < 0.42) {
+          this.body.position.y = 0.42;
+          if (this.body.velocity.y < 0) this.body.velocity.y = 0;
+        }
 
         if (Math.abs(vLat) > 9 && this.isPlayer) {
           smoke.emit(this.body.position, 2 + Math.min(6, Math.abs(vLat) * 0.25));
