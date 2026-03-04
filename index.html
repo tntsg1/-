@@ -307,10 +307,13 @@
         this.group.add(main, cabin);
 
         this.wheelMeshes = [];
+        const wheelGeom = new THREE.CylinderGeometry(0.33, 0.33, 0.24, 20);
+        wheelGeom.rotateZ(Math.PI / 2);
         for (let i = 0; i < 4; i++) {
-          const w = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.24, 18), new THREE.MeshStandardMaterial({ color: 0x0e1016, roughness: 0.88, metalness: 0.08 }));
-          w.rotation.z = Math.PI / 2; w.castShadow = true;
-          this.group.add(w); this.wheelMeshes.push(w);
+          const w = new THREE.Mesh(wheelGeom, new THREE.MeshStandardMaterial({ color: 0x0e1016, roughness: 0.88, metalness: 0.08 }));
+          w.castShadow = true;
+          scene.add(w);
+          this.wheelMeshes.push(w);
         }
         scene.add(this.group);
 
@@ -380,8 +383,8 @@
         const rolling = this.cfg.rollRes * vLong;
 
         const rearEngine = engine - brakeForce - drag - rolling;
-        this.vehicle.applyEngineForce(rearEngine, 2);
-        this.vehicle.applyEngineForce(rearEngine, 3);
+        this.vehicle.applyEngineForce(-rearEngine, 2);
+        this.vehicle.applyEngineForce(-rearEngine, 3);
 
         const frontBrake = this.brake * this.cfg.brake * 1.1 + this.handbrake * 6;
         const rearBrake = this.brake * this.cfg.brake * 0.65 + this.handbrake * this.cfg.brake * 1.2;
@@ -409,10 +412,8 @@
           this.wheelBodies[i].position.copy(tr.position);
           this.wheelBodies[i].quaternion.copy(tr.quaternion);
 
-          this.wheelMeshes[i].position.set(tr.position.x - this.chassis.position.x, tr.position.y - this.chassis.position.y, tr.position.z - this.chassis.position.z);
-          const q = new THREE.Quaternion(tr.quaternion.x, tr.quaternion.y, tr.quaternion.z, tr.quaternion.w);
-          const localQ = this.group.quaternion.clone().invert().multiply(q);
-          this.wheelMeshes[i].quaternion.copy(localQ);
+          this.wheelMeshes[i].position.set(tr.position.x, tr.position.y, tr.position.z);
+          this.wheelMeshes[i].quaternion.set(tr.quaternion.x, tr.quaternion.y, tr.quaternion.z, tr.quaternion.w);
         });
       }
     }
